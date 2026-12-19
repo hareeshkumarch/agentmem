@@ -378,9 +378,12 @@ class EraseService:
         if not plan.fact_ids:
             return
         for row in conn.execute(
-            "SELECT DISTINCT statement FROM facts WHERE id = ANY(%s)", (list(plan.fact_ids),)
+            "SELECT DISTINCT statement, value_type, object_value #>> '{}' AS value FROM facts WHERE id = ANY(%s)",
+            (list(plan.fact_ids),),
         ).fetchall():
             plan.probes.append(Probe(row["statement"], "fact_statement", ProbeSeverity.REQUIRED))
+            if row["value"] is not None and row["value_type"] in {"string", "date"}:
+                plan.probes.append(Probe(row["value"], "fact_value", ProbeSeverity.ADVISORY))
 
     def _span_probes(self, conn: Connection, plan: ErasePlan) -> None:
         min_len = self._rt.settings.erase.min_probe_length
@@ -444,7 +447,7 @@ class EraseService:
         )
 
     def _reads_to_redact(self, conn: Connection, project: Project, plan: ErasePlan) -> list[UUID]:
-        texts = [probe.text for probe in plan.probes if probe.severity is ProbeSeverity.REQUIRED]
+        texts = [probe.text for probe in plan.probes]
         found: set[UUID] = set()
         if plan.fact_ids:
             found.update(
@@ -547,8 +550,7 @@ class EraseService:
             row = fetch_one(conn, "SELECT query FROM reads WHERE id = %s FOR UPDATE", (read_id,))
             query = row["query"]
             for probe in plan.probes:
-                if probe.severity is ProbeSeverity.REQUIRED:
-                    query = redact(query, find_all_casefold(query, probe.text), fill)
+                query = redact(query, find_all_casefold(query, probe.text), fill)
             conn.execute(
                 "UPDATE reads SET query = %s, returned_fact_ids = ARRAY(SELECT unnest(returned_fact_ids) "
                 "EXCEPT SELECT unnest(%s::uuid[])) WHERE id = %s",

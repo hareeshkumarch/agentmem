@@ -66,8 +66,21 @@ def _text_ranked(
     return [row["id"] for row in rows]
 
 
+def _fuzzy_ranked(
+    conn: Connection, visible: Sequence[UUID], time: TimeFilter, query: str, threshold: float, limit: int
+) -> list[UUID]:
+    where, params = fact_store.time_clause(time)
+    rows = conn.execute(
+        "SELECT f.id FROM facts f "
+        f"WHERE f.scope_id = ANY(%s) AND {where} AND word_similarity(%s, f.statement) >= %s "
+        "ORDER BY word_similarity(%s, f.statement) DESC, f.id LIMIT %s",
+        [list(visible), *params, query, threshold, query, limit],
+    ).fetchall()
+    return [row["id"] for row in rows]
+
+
 def _entity_ranked(
-    conn: Connection, visible: Sequence[UUID], time: TimeFilter, entity_ids: Sequence[UUID], limit: int
+    conn: Connection, visible: Sequence[UUID], time: TimeFilter, entity_ids: Sequence[UUID], query: str, limit: int
 ) -> list[UUID]:
     if not entity_ids:
         return []
@@ -75,8 +88,8 @@ def _entity_ranked(
     rows = conn.execute(
         "SELECT f.id FROM facts f WHERE f.scope_id = ANY(%s) AND "
         f"(f.subject_id = ANY(%s) OR f.object_entity_id = ANY(%s)) AND {where} "
-        "ORDER BY f.last_confirmed_at DESC, f.id LIMIT %s",
-        [list(visible), list(entity_ids), list(entity_ids), *params, limit],
+        "ORDER BY word_similarity(%s, f.statement) DESC, f.last_confirmed_at DESC, f.id LIMIT %s",
+        [list(visible), list(entity_ids), list(entity_ids), *params, query, limit],
     ).fetchall()
     return [row["id"] for row in rows]
 
@@ -98,7 +111,8 @@ def search_facts(
     ranked = {
         "vector": _vector_ranked(conn, visible, time, model, vector, pool),
         "text": _text_ranked(conn, visible, time, query_terms(query), pool),
-        "entity": _entity_ranked(conn, visible, time, entity_ids, pool),
+        "fuzzy": _fuzzy_ranked(conn, visible, time, query, settings.fuzzy_threshold, pool),
+        "entity": _entity_ranked(conn, visible, time, entity_ids, query, pool),
     }
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     views = {view.id: view for view in fact_store.get_facts(conn, list(fused))}

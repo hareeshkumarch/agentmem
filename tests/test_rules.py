@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from uuid import uuid4
+
+import pytest
+from agentmem_server.domain.enums import Cardinality, EndReason, FactStatus, Polarity
+from agentmem_server.resolver.rules import (
+    Candidate,
+    CloseVersion,
+    ExistingFact,
+    Insert,
+    Reinforce,
+    ResolutionError,
+    Retract,
+    combine_confidence,
+    resolve,
+)
+
+T0 = datetime(2025, 1, 1, tzinfo=UTC)
+T1 = datetime(2026, 1, 1, tzinfo=UTC)
+T2 = datetime(2026, 6, 1, tzinfo=UTC)
+NOW = datetime(2026, 12, 19, tzinfo=UTC)
+
+
+def fact(
+    key: str,
+    *,
+    start: datetime | None,
+    end: datetime | None = None,
+    trust: int = 3,
+    status: FactStatus = FactStatus.ASSERTED,
+) -> ExistingFact:
+    return ExistingFact(uuid4(), key, trust, 0.8, status, start, end)
+
+
+def cand(key: str | None, *, start: datetime | None = None, trust: int = 3, **extra: object) -> Candidate:
+    return Candidate(key, trust, 0.6, start, NOW, **extra)  # type: ignore[arg-type]
+
+
+def test_add_when_nothing_is_current() -> None:
+    decision = resolve(cand("pune"), Cardinality.ONE, [])
+    assert decision.rule == "add"
+    assert decision.actions == (Insert(FactStatus.ASSERTED, None, None, from_observed_time=False),)
+
+
+def test_reinforce_same_value() -> None:
+    current = fact("pune", start=None)
+    decision = resolve(cand("pune"), Cardinality.ONE, [current])
+    assert decision.rule == "reinforce"
+    assert decision.actions == (Reinforce(current.id, combine_confidence(0.8, 0.6)),)
+
+
+def test_supersede_with_stated_time() -> None:
+    current = fact("pune", start=T0)
+    decision = resolve(cand("hyd", start=T2), Cardinality.ONE, [current])
+    assert decision.rule == "supersede"
+    assert decision.actions == (
+        CloseVersion(current.id, T2, EndReason.SUPERSEDED),
+        Insert(FactStatus.ASSERTED, T2, None, from_observed_time=False),
+    )
+
+
+def test_supersede_without_time_uses_observed_time() -> None:
+    current = fact("pune", start=None)
+    decision = resolve(cand("hyd"), Cardinality.ONE, [current])
+    assert decision.rule == "supersede"
+    assert decision.actions[1] == Insert(FactStatus.ASSERTED, NOW, None, from_observed_time=True)
+
+
+def test_backfill_before_current_value() -> None:
+    current = fact("hyd", start=T2)
+    decision = resolve(cand("pune", start=T0), Cardinality.ONE, [current])
+    assert decision.rule == "backfill"
+    assert decision.actions == (Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False),)
+
+
+def test_backfill_splits_closed_period() -> None:
+    old = fact("chennai", start=T0, end=T2)
+    current = fact("hyd", start=T2)
+    decision = resolve(cand("pune", start=T1), Cardinality.ONE, [old, current])
+    assert decision.rule == "backfill"
+    assert decision.actions == (
+        CloseVersion(old.id, T1, EndReason.SUPERSEDED),
+        Insert(FactStatus.ASSERTED, T1, T2, from_observed_time=False),
+    )
+
+
+def test_hold_when_less_trusted() -> None:
+    current = fact("pune", start=T0, trust=3)
+    decision = resolve(cand("hyd", start=T2, trust=1), Cardinality.ONE, [current])
+    assert decision.rule == "hold"
+    assert decision.actions == (Insert(FactStatus.CONTESTED, T2, None, from_observed_time=False),)
+
+
+def test_contested_value_seen_again_is_reinforced() -> None:
+    current = fact("pune", start=T0, trust=3)
+    contested = fact("hyd", start=T2, trust=1, status=FactStatus.CONTESTED)
+    decision = resolve(cand("hyd", start=T2, trust=1), Cardinality.ONE, [current, contested])
+    assert decision.rule == "reinforce_contested"
+    assert isinstance(decision.actions[0], Reinforce)
+    assert decision.actions[0].fact_id == contested.id
+
+
+def test_override_same_start_with_higher_trust() -> None:
+    current = fact("pune", start=T1, trust=2)
+    decision = resolve(cand("hyd", start=T1, trust=3), Cardinality.ONE, [current])
+    assert decision.rule == "override"
+    assert decision.actions == (Retract(current.id), Insert(FactStatus.ASSERTED, T1, None, from_observed_time=False))
+
+
+def test_same_start_equal_trust_is_held() -> None:
+    current = fact("pune", start=T1, trust=3)
+    assert resolve(cand("hyd", start=T1, trust=3), Cardinality.ONE, [current]).rule == "hold"
+
+
+def test_add_after_every_value_ended() -> None:
+    ended = fact("pune", start=T0, end=T1)
+    decision = resolve(cand("hyd", start=T2), Cardinality.ONE, [ended])
+    assert decision.rule == "add"
+    assert decision.actions == (Insert(FactStatus.ASSERTED, T2, None, from_observed_time=False),)
+
+
+def test_negation_closes_matching_value() -> None:
+    current = fact("acme", start=T0)
+    decision = resolve(cand("acme", start=T2, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
+    assert decision.rule == "close"
+    assert decision.actions == (CloseVersion(current.id, T2, EndReason.NEGATED),)
+
+
+def test_negation_of_other_value_changes_nothing() -> None:
+    current = fact("acme", start=T0)
+    decision = resolve(cand("globex", polarity=Polarity.NEGATE), Cardinality.ONE, [current])
+    assert decision.rule == "negate_unmatched"
+    assert decision.is_noop
+
+
+def test_negation_from_less_trusted_source_is_held() -> None:
+    current = fact("acme", start=T0, trust=3)
+    decision = resolve(cand("acme", trust=1, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
+    assert decision.rule == "negate_held"
+
+
+def test_negation_at_or_before_start_retracts() -> None:
+    current = fact("acme", start=T2)
+    decision = resolve(cand("acme", start=T1, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
+    assert decision.actions == (Retract(current.id),)
+
+
+def test_negation_without_object_closes_single_value() -> None:
+    current = fact("acme", start=T0)
+    decision = resolve(cand(None, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
+    assert decision.actions == (CloseVersion(current.id, NOW, EndReason.NEGATED),)
+
+
+def test_many_valued_add_and_reinforce() -> None:
+    existing = fact("python", start=None)
+    assert resolve(cand("rust"), Cardinality.MANY, [existing]).rule == "add"
+    assert resolve(cand("python"), Cardinality.MANY, [existing]).rule == "reinforce"
+
+
+def test_many_valued_negation_closes_only_matching_value() -> None:
+    python, rust = fact("python", start=T0), fact("rust", start=T0)
+    decision = resolve(cand("rust", start=T2, polarity=Polarity.NEGATE), Cardinality.MANY, [python, rust])
+    assert decision.actions == (CloseVersion(rust.id, T2, EndReason.NEGATED),)
+
+
+def test_value_correction_retracts_wrong_value() -> None:
+    wrong = fact("pune", start=T0, trust=3)
+    decision = resolve(cand("hyd", trust=4, replaces_key="pune"), Cardinality.ONE, [wrong])
+    assert decision.rule == "correct"
+    assert decision.actions == (Retract(wrong.id), Insert(FactStatus.ASSERTED, T0, None, from_observed_time=False))
+
+
+def test_value_correction_without_match_falls_back_to_normal_rules() -> None:
+    current = fact("pune", start=T0)
+    assert resolve(cand("hyd", start=T2, replaces_key="delhi"), Cardinality.ONE, [current]).rule == "supersede"
+
+
+def test_explicit_correction_keeps_period() -> None:
+    target = fact("pune", start=T0, end=T2)
+    later = fact("hyd", start=T2)
+    decision = resolve(cand("chennai", target_fact_id=target.id), Cardinality.ONE, [target, later])
+    assert decision.actions == (Retract(target.id), Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False))
+
+
+def test_explicit_correction_clips_to_next_value() -> None:
+    target = fact("pune", start=T0)
+    later_contested = fact("hyd", start=T2, status=FactStatus.CONTESTED)
+    decision = resolve(cand("chennai", start=T1, target_fact_id=target.id), Cardinality.ONE, [target, later_contested])
+    assert decision.actions[1] == Insert(FactStatus.ASSERTED, T1, None, from_observed_time=False)
+
+
+def test_explicit_correction_rejects_overlap() -> None:
+    target = fact("pune", start=T1, end=T2)
+    earlier = fact("delhi", start=T0, end=T1)
+    with pytest.raises(ResolutionError):
+        resolve(cand("chennai", start=T0, target_fact_id=target.id), Cardinality.ONE, [target, earlier])
+
+
+def test_explicit_retraction() -> None:
+    target = fact("pune", start=T0)
+    decision = resolve(cand(None, target_fact_id=target.id), Cardinality.ONE, [target])
+    assert decision.rule == "retract"
+    assert decision.actions == (Retract(target.id),)
+
+
+def test_correction_of_unknown_fact_fails() -> None:
+    with pytest.raises(ResolutionError):
+        resolve(cand("x", target_fact_id=uuid4()), Cardinality.ONE, [])
+
+
+def test_overlapping_current_values_are_detected() -> None:
+    first, second = fact("a", start=None), fact("b", start=T0)
+    with pytest.raises(ResolutionError):
+        resolve(cand("c", start=T1), Cardinality.ONE, [first, second])
+
+
+def test_retracted_rows_are_ignored() -> None:
+    gone = fact("pune", start=None, status=FactStatus.RETRACTED)
+    assert resolve(cand("pune"), Cardinality.ONE, [gone]).rule == "add"
+
+
+def test_assert_needs_object() -> None:
+    with pytest.raises(ResolutionError):
+        resolve(cand(None), Cardinality.ONE, [])

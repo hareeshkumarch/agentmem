@@ -109,6 +109,10 @@ def _covering(facts: Sequence[ExistingFact], instant: datetime) -> ExistingFact 
     return hits[0] if hits else None
 
 
+def _starts_open_after(fact: ExistingFact, instant: datetime) -> bool:
+    return fact.valid_to is None and fact.valid_from is not None and fact.valid_from > instant
+
+
 def _next_start(facts: Sequence[ExistingFact], instant: datetime) -> datetime | None:
     starts = [fact.valid_from for fact in facts if fact.valid_from is not None and fact.valid_from > instant]
     return min(starts) if starts else None
@@ -233,7 +237,8 @@ def _resolve_negation(candidate: Candidate, cardinality: Cardinality, live: Sequ
     targets = [
         fact
         for fact in asserted
-        if covers(fact, instant) and (candidate.object_key is None or fact.object_key == candidate.object_key)
+        if (covers(fact, instant) or _starts_open_after(fact, instant))
+        and (candidate.object_key is None or fact.object_key == candidate.object_key)
     ]
     if cardinality is Cardinality.ONE and candidate.object_key is None:
         targets = targets[:1]

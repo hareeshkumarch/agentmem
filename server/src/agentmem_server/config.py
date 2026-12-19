@@ -66,6 +66,7 @@ class RetrievalSettings(BaseSettings):
     recency_weight: float = 0.005
     recency_half_life_days: float = 30.0
     entity_match_threshold: float = 0.6
+    fuzzy_threshold: float = 0.2
     change_note_window_days: float = 30.0
     default_k: int = 10
     max_k: int = 200

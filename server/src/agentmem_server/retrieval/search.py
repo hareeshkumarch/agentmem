@@ -15,6 +15,7 @@ from agentmem_server.retrieval.fusion import recency_factor, reciprocal_rank_fus
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
+from agentmem_server.store.vector_index import FACT_VECTORS, estimated_rows
 
 
 class SearchHit(Model):
@@ -52,13 +53,6 @@ def _vector_ranked(
         [model, list(visible), *params, vector_param(vector), limit],
     ).fetchall()
     return [row["id"] for row in rows]
-
-
-def estimated_embeddings(conn: Connection) -> float:
-    row = conn.execute(
-        "SELECT greatest(reltuples, 0) AS rows FROM pg_class WHERE oid = 'fact_embeddings'::regclass"
-    ).fetchone()
-    return float(row["rows"]) if row is not None else 0.0
 
 
 def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
@@ -178,7 +172,7 @@ def search_facts(
     entity_ids = entities_named_in(conn, visible, query, settings.entity_match_threshold)
     vector_ids: list[UUID] | None = None
     if vector is not None:
-        if index_dimensions is not None and estimated_embeddings(conn) >= settings.vector_index_min_rows:
+        if index_dimensions is not None and estimated_rows(conn, FACT_VECTORS) >= settings.vector_index_min_rows:
             vector_ids = _indexed_vector_ranked(conn, visible, clause, model, vector, pool, index_dimensions, settings)
         if vector_ids is None:
             vector_ids = _vector_ranked(conn, visible, clause, model, vector, pool)

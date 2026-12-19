@@ -189,6 +189,6 @@ def test_index_can_be_turned_off(runtime: Runtime):
         extractor=None,
         counter=runtime.counter,
     )
-    assert build_vector_index(off) is None
+    assert build_vector_index(off) == []
     assert off.vector_indexes.status == "off"
     assert off.vector_indexes.dimensions_for(off.embedder.model_id) is None

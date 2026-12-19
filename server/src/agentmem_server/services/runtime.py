@@ -9,8 +9,8 @@ from agentmem_server.domain.enums import EpisodeKind
 from agentmem_server.embeddings.base import Embedder
 from agentmem_server.extraction.base import Extractor
 from agentmem_server.retrieval.tokens import TokenCounter
-from agentmem_server.store.entities import EntityThresholds
-from agentmem_server.store.vector_index import VectorIndexes
+from agentmem_server.store.entities import EntityThresholds, VectorWindow
+from agentmem_server.store.vector_index import ENTITY_VECTORS, VectorIndexes
 
 
 @dataclass
@@ -25,6 +25,19 @@ class Runtime:
     @property
     def entity_thresholds(self) -> EntityThresholds:
         resolution = self.settings.resolution
+        retrieval = self.settings.retrieval
+        dimensions = self.vector_indexes.dimensions_for(self.embedder.model_id, ENTITY_VECTORS)
+        window = (
+            VectorWindow(
+                dimensions=dimensions,
+                min_rows=retrieval.vector_index_min_rows,
+                overfetch=retrieval.vector_overfetch,
+                growth=retrieval.vector_overfetch_growth,
+                max_ef_search=retrieval.hnsw_max_ef_search,
+            )
+            if dimensions is not None
+            else None
+        )
         return EntityThresholds(
             trigram=resolution.entity_trigram_threshold,
             embedding=resolution.entity_embedding_threshold,
@@ -32,6 +45,8 @@ class Runtime:
             review_trigram=resolution.entity_review_trigram_threshold,
             review_embedding=resolution.entity_review_embedding_threshold,
             numbers_must_match=resolution.entity_numbers_must_match,
+            semantic_limit=resolution.entity_semantic_candidates,
+            index=window,
         )
 
     def trust_for(self, kind: EpisodeKind) -> int:

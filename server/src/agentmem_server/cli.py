@@ -42,12 +42,12 @@ def _index() -> int:
     runtime = build_runtime(get_settings())
     runtime.db.open()
     try:
-        spec = build_vector_index(runtime)
+        specs = build_vector_index(runtime)
     finally:
         runtime.db.close()
-    if spec is None:
+    if not specs:
         print("vector index is turned off (AGENTMEM_RETRIEVAL_VECTOR_INDEX=none)")
-    else:
+    for spec in specs:
         print(f"vector index {spec.name} ready for {spec.model} ({spec.dimensions} dimensions)")
     return 0
 

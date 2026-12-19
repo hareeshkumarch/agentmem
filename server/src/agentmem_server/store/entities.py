@@ -5,10 +5,13 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from psycopg import sql
+
 from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import EntityRef, EntityView
 from agentmem_server.domain.values import normalize_text, number_tokens, stable_lock_key
+from agentmem_server.store.vector_index import ENTITY_VECTORS, estimated_rows
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,17 @@ class EntityThresholds:
     review_trigram: float
     review_embedding: float
     numbers_must_match: bool = True
+    semantic_limit: int = 50
+    index: VectorWindow | None = None
+
+
+@dataclass(frozen=True)
+class VectorWindow:
+    dimensions: int
+    min_rows: int
+    overfetch: int
+    growth: int
+    max_ef_search: int
 
 
 @dataclass(frozen=True)
@@ -80,6 +94,88 @@ def _exact(conn: Connection, visible: Sequence[UUID], alias_norm: str) -> list[d
     ).fetchall()
 
 
+def _semantic_exact(
+    conn: Connection, visible: Sequence[UUID], model: str, vector: Sequence[float], thresholds: EntityThresholds
+) -> list[tuple[UUID, float]]:
+    rows = conn.execute(
+        "SELECT ee.entity_id, 1 - (ee.embedding <=> %(vector)s::vector) AS similarity FROM entity_embeddings ee"
+        " JOIN entities e ON e.id = ee.entity_id"
+        " WHERE e.scope_id = ANY(%(visible)s) AND e.merged_into IS NULL AND ee.model = %(model)s"
+        " AND ee.embedding <=> %(vector)s::vector <= %(distance)s"
+        " ORDER BY ee.embedding <=> %(vector)s::vector, ee.entity_id LIMIT %(limit)s",
+        {
+            "vector": vector_param(vector),
+            "visible": list(visible),
+            "model": model,
+            "distance": 1 - thresholds.review_embedding,
+            "limit": thresholds.semantic_limit,
+        },
+    ).fetchall()
+    return [(row["entity_id"], float(row["similarity"])) for row in rows]
+
+
+def _semantic_indexed(
+    conn: Connection,
+    visible: Sequence[UUID],
+    model: str,
+    vector: Sequence[float],
+    thresholds: EntityThresholds,
+    window: VectorWindow,
+) -> list[tuple[UUID, float]] | None:
+    if len(vector) != window.dimensions:
+        return None
+    query = sql.SQL(
+        "WITH nearest AS ("
+        " SELECT ee.entity_id, ee.embedding::vector({dims}) <=> %(vector)s::vector({dims}) AS distance"
+        " FROM entity_embeddings ee WHERE ee.model = {model}"
+        " ORDER BY ee.embedding::vector({dims}) <=> %(vector)s::vector({dims}) LIMIT %(window)s"
+        "), hits AS ("
+        " SELECT n.entity_id, n.distance FROM nearest n JOIN entities e ON e.id = n.entity_id"
+        " WHERE e.scope_id = ANY(%(visible)s) AND e.merged_into IS NULL AND n.distance <= %(distance)s"
+        " ORDER BY n.distance, n.entity_id LIMIT %(limit)s"
+        ") SELECT (SELECT count(*) FROM nearest) AS fetched, (SELECT max(distance) FROM nearest) AS farthest,"
+        " coalesce((SELECT array_agg(entity_id ORDER BY distance, entity_id) FROM hits), '{{}}'::uuid[]) AS ids,"
+        " coalesce((SELECT array_agg(1 - distance ORDER BY distance, entity_id) FROM hits), '{{}}'::float8[])"
+        " AS similarities"
+    ).format(dims=sql.Literal(window.dimensions), model=sql.Literal(model))
+    max_distance = 1 - thresholds.review_embedding
+    fetch = thresholds.semantic_limit * window.overfetch
+    while True:
+        size = min(fetch, window.max_ef_search)
+        conn.execute(sql.SQL("SET LOCAL hnsw.ef_search = {}").format(sql.Literal(size)))
+        row = conn.execute(
+            query,
+            {
+                "vector": vector_param(vector),
+                "window": size,
+                "visible": list(visible),
+                "distance": max_distance,
+                "limit": thresholds.semantic_limit,
+            },
+        ).fetchone()
+        if row is None:
+            return None
+        found = list(zip(row["ids"], (float(value) for value in row["similarities"]), strict=True))
+        exhausted = row["fetched"] < size
+        beyond = row["farthest"] is not None and float(row["farthest"]) > max_distance
+        if len(found) >= thresholds.semantic_limit or exhausted or beyond:
+            return found
+        if size >= window.max_ef_search:
+            return None
+        fetch = size * window.growth
+
+
+def _semantic(
+    conn: Connection, visible: Sequence[UUID], model: str, vector: Sequence[float], thresholds: EntityThresholds
+) -> list[tuple[UUID, float]]:
+    window = thresholds.index
+    if window is not None and estimated_rows(conn, ENTITY_VECTORS) >= window.min_rows:
+        found = _semantic_indexed(conn, visible, model, vector, thresholds, window)
+        if found is not None:
+            return found
+    return _semantic_exact(conn, visible, model, vector, thresholds)
+
+
 def _candidates(
     conn: Connection,
     visible: Sequence[UUID],
@@ -88,16 +184,15 @@ def _candidates(
     vector: Sequence[float],
     thresholds: EntityThresholds,
 ) -> list[_Candidate]:
+    semantic = _semantic(conn, visible, model, vector, thresholds)
+    conn.execute(sql.SQL("SET LOCAL pg_trgm.similarity_threshold = {}").format(sql.Literal(thresholds.review_trigram)))
     rows = conn.execute(
         "WITH lexical AS ("
         " SELECT a.entity_id, max(similarity(a.alias_norm, %(alias)s)) AS trigram FROM entity_aliases a"
-        " WHERE a.scope_id = ANY(%(visible)s) AND similarity(a.alias_norm, %(alias)s) >= %(review_trigram)s"
+        " WHERE a.scope_id = ANY(%(visible)s) AND a.alias_norm %% %(alias)s"
         " GROUP BY a.entity_id"
         "), semantic AS ("
-        " SELECT ee.entity_id, 1 - (ee.embedding <=> %(vector)s::vector) AS embedding FROM entity_embeddings ee"
-        " JOIN entities e ON e.id = ee.entity_id"
-        " WHERE e.scope_id = ANY(%(visible)s) AND ee.model = %(model)s"
-        " AND 1 - (ee.embedding <=> %(vector)s::vector) >= %(review_embedding)s"
+        " SELECT s.entity_id, s.embedding FROM unnest(%(ids)s::uuid[], %(scores)s::float8[]) AS s(entity_id, embedding)"
         ") SELECT e.id, e.name, e.type, coalesce(l.trigram, 0) AS trigram, coalesce(s.embedding, 0) AS embedding,"
         " (SELECT array_agg(x.alias_norm) FROM entity_aliases x WHERE x.entity_id = e.id) AS aliases"
         " FROM entities e LEFT JOIN lexical l ON l.entity_id = e.id LEFT JOIN semantic s ON s.entity_id = e.id"
@@ -105,10 +200,8 @@ def _candidates(
         {
             "alias": alias_norm,
             "visible": list(visible),
-            "review_trigram": thresholds.review_trigram,
-            "vector": vector_param(vector),
-            "model": model,
-            "review_embedding": thresholds.review_embedding,
+            "ids": [entity_id for entity_id, _ in semantic],
+            "scores": [score for _, score in semantic],
         },
     ).fetchall()
     wanted = number_tokens(alias_norm)

@@ -55,6 +55,7 @@ def test_number_rule_can_be_switched_off(runtime, project):
         embedder=runtime.embedder,
         extractor=runtime.extractor,
         counter=runtime.counter,
+        vector_indexes=runtime.vector_indexes,
     )
     assert replace(loose.entity_thresholds, numbers_must_match=True) == runtime.entity_thresholds
     remember(loose, project, "capacity", value=40, subject="Room 101")

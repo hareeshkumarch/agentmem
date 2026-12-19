@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 import psycopg
@@ -14,36 +15,49 @@ logger = logging.getLogger("agentmem.vector_index")
 
 
 @dataclass(frozen=True)
+class VectorTable:
+    table: str
+    key: str
+
+
+FACT_VECTORS = VectorTable(table="fact_embeddings", key="fact_id")
+ENTITY_VECTORS = VectorTable(table="entity_embeddings", key="entity_id")
+VECTOR_TABLES = (FACT_VECTORS, ENTITY_VECTORS)
+
+
+@dataclass(frozen=True)
 class IndexSpec:
     model: str
     dimensions: int
     m: int
     ef_construction: int
+    vectors: VectorTable = FACT_VECTORS
 
     @property
     def name(self) -> str:
-        return "fact_embeddings_hnsw_" + hashlib.sha256(self.model.encode()).hexdigest()[:16]
+        return f"{self.vectors.table}_hnsw_" + hashlib.sha256(self.model.encode()).hexdigest()[:16]
 
 
 @dataclass
 class VectorIndexes:
     status: str = "off"
     error: str | None = None
-    _ready: dict[str, int] = field(default_factory=dict)
+    _ready: dict[tuple[str, str], int] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def dimensions_for(self, model: str) -> int | None:
+    def dimensions_for(self, model: str, vectors: VectorTable = FACT_VECTORS) -> int | None:
         with self._lock:
-            return self._ready.get(model)
+            return self._ready.get((vectors.table, model))
 
     def mark_building(self) -> None:
         with self._lock:
             self.status = "building"
             self.error = None
 
-    def mark_ready(self, model: str, dimensions: int) -> None:
+    def mark_ready(self, specs: Sequence[IndexSpec]) -> None:
         with self._lock:
-            self._ready[model] = dimensions
+            for spec in specs:
+                self._ready[(spec.vectors.table, spec.model)] = spec.dimensions
             self.status = "ready"
 
     def mark_failed(self, error: str) -> None:
@@ -52,11 +66,21 @@ class VectorIndexes:
             self.error = error
 
 
-def stored_dimensions(conn: Connection, model: str) -> int | None:
+def stored_dimensions(conn: Connection, model: str, vectors: VectorTable = FACT_VECTORS) -> int | None:
     row = conn.execute(
-        "SELECT vector_dims(embedding) AS dims FROM fact_embeddings WHERE model = %s LIMIT 1", (model,)
+        sql.SQL("SELECT vector_dims(embedding) AS dims FROM {} WHERE model = %s LIMIT 1").format(
+            sql.Identifier(vectors.table)
+        ),
+        (model,),
     ).fetchone()
     return int(row["dims"]) if row is not None else None
+
+
+def estimated_rows(conn: Connection, vectors: VectorTable) -> float:
+    row = conn.execute(
+        "SELECT greatest(reltuples, 0) AS rows FROM pg_class WHERE oid = to_regclass(%s)", (vectors.table,)
+    ).fetchone()
+    return float(row["rows"]) if row is not None else 0.0
 
 
 def index_state(conn: Connection, name: str) -> str:
@@ -81,11 +105,12 @@ def ensure_index(conn: Connection, spec: IndexSpec) -> bool:
         conn.execute(sql.SQL("DROP INDEX CONCURRENTLY IF EXISTS {}").format(sql.Identifier(spec.name)))
     conn.execute(
         sql.SQL(
-            "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON fact_embeddings USING hnsw "
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {table} USING hnsw "
             "((embedding::vector({dims})) vector_cosine_ops) WITH (m = {m}, ef_construction = {ef}) "
             "WHERE model = {model}"
         ).format(
             name=sql.Identifier(spec.name),
+            table=sql.Identifier(spec.vectors.table),
             dims=sql.Literal(spec.dimensions),
             m=sql.Literal(spec.m),
             ef=sql.Literal(spec.ef_construction),

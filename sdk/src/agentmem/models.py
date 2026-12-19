@@ -232,3 +232,25 @@ class Predicate(_Model):
     origin: str
     created_at: datetime
     updated_at: datetime
+
+
+class EntityCandidate(_Model):
+    entity: EntityRef
+    candidate: EntityRef
+    method: str
+    score: float
+
+
+class MergeResult(_Model):
+    operation_id: UUID
+    source: EntityRef
+    target: EntityRef
+    moved_facts: int
+    moved_aliases: list[str]
+
+
+class SplitResult(_Model):
+    operation_id: UUID
+    restored: EntityRef
+    moved_facts: int
+    restored_aliases: list[str]

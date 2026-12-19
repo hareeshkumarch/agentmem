@@ -277,3 +277,14 @@ def test_erased_content_is_not_re_extracted(memory: Memory, extractor: ScriptedE
     result = memory.remember(again, author="Hareesh")
     assert result.changes == [] and "erased" in result.skipped[0]
     assert memory.facts(predicate="home_address", include_history=True) == []
+
+
+def test_sdk_merge_and_split(memory: Memory):
+    memory.remember_fact("Priya", "lives_in", entity="Pune", cardinality="one")
+    memory.remember_fact("Priyanka", "works_at", entity="Acme", cardinality="one")
+    [pair] = memory.possible_duplicates()
+    merged = memory.merge_entities(pair.entity.id, into=pair.candidate.id)
+    assert merged.moved_facts == 1
+    assert memory.possible_duplicates() == []
+    split = memory.split_merge(merged.operation_id)
+    assert split.restored.id == pair.entity.id

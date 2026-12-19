@@ -8,6 +8,7 @@ from pydantic import Field
 from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.domain.inputs import PredicateInput, PredicatePatch
 from agentmem_server.domain.models import Model, PredicateView, ScopeRef
+from agentmem_server.services.entities import MergeResult, SplitResult
 from agentmem_server.services.erase import ErasePreview, EraseReport, EraseRequest
 from agentmem_server.services.expiry import sweep_expired
 from agentmem_server.store.predicates import list_predicates
@@ -89,3 +90,20 @@ def expire(services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep, ctx
         scope_ids = subtree_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         expired = sweep_expired(conn, project.id, scope_ids, ctx)
     return ExpiryResult(expired_fact_ids=expired)
+
+
+class MergeBody(Model):
+    scope: ScopeRef = Field(default_factory=ScopeRef)
+    into: UUID
+
+
+@router.post("/entities/{entity_id}/merge", response_model=MergeResult)
+def merge_entity(
+    entity_id: UUID, body: MergeBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep
+) -> MergeResult:
+    return services.entities.merge(project, body.scope, entity_id, body.into, ctx)
+
+
+@router.post("/merges/{operation_id}/split", response_model=SplitResult)
+def split_merge(operation_id: UUID, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> SplitResult:
+    return services.entities.split(project, operation_id, ctx)

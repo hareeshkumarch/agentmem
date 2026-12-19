@@ -7,6 +7,7 @@ from fastapi import APIRouter, Query
 
 from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.domain.models import EntityView, OperationView, ScopeView
+from agentmem_server.services.entities import EntityCandidate
 from agentmem_server.services.inspect import EntityTimeline, FactHistory, FactProvenance, RunSummary, StepView
 from agentmem_server.store.entities import list_entities
 from agentmem_server.store.scopes import list_scopes, resolve_scope, visible_scope_ids
@@ -85,3 +86,10 @@ def runs(
 @router.get("/runs/{run_id}/steps/{step}", response_model=StepView)
 def run_step(run_id: str, step: int, services: ServicesDep, project: ProjectDep) -> StepView:
     return services.inspect.step(project, run_id, step)
+
+
+@router.get("/entity-candidates", response_model=list[EntityCandidate])
+def entity_candidates(
+    services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep, entity_id: UUID | None = None
+) -> list[EntityCandidate]:
+    return services.entities.candidates(project, scope, entity_id)

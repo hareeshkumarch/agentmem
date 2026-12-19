@@ -89,6 +89,7 @@ class OperationKind(StrEnum):
     EPISODE = "episode"
     ENTITY_CREATE = "entity_create"
     ENTITY_MERGE = "entity_merge"
+    ENTITY_SPLIT = "entity_split"
     PREDICATE = "predicate"
 
 

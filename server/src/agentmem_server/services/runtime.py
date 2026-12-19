@@ -9,6 +9,7 @@ from agentmem_server.domain.enums import EpisodeKind
 from agentmem_server.embeddings.base import Embedder
 from agentmem_server.extraction.base import Extractor
 from agentmem_server.retrieval.tokens import TokenCounter
+from agentmem_server.store.entities import EntityThresholds
 
 
 @dataclass
@@ -18,6 +19,17 @@ class Runtime:
     embedder: Embedder
     extractor: Extractor | None
     counter: TokenCounter
+
+    @property
+    def entity_thresholds(self) -> EntityThresholds:
+        resolution = self.settings.resolution
+        return EntityThresholds(
+            trigram=resolution.entity_trigram_threshold,
+            embedding=resolution.entity_embedding_threshold,
+            margin=resolution.entity_match_margin,
+            review_trigram=resolution.entity_review_trigram_threshold,
+            review_embedding=resolution.entity_review_embedding_threshold,
+        )
 
     def trust_for(self, kind: EpisodeKind) -> int:
         return self.settings.resolution.trust_levels[kind]

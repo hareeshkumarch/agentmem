@@ -220,3 +220,20 @@ def pick_entity(found: list[models.Entity], name: str) -> models.Entity:
     if not exact:
         raise AmbiguousEntityError(f"no entity named {name!r} in this scope")
     raise AmbiguousEntityError(f"{len(exact)} entities are named {name!r}; pass entity_id instead")
+
+
+def entity_candidates(scope: Scope, entity_id: UUID | None) -> Call:
+    params: dict[str, Any] = dict(scope.body())
+    if entity_id is not None:
+        params["entity_id"] = str(entity_id)
+    return Call("GET", "/v1/entity-candidates", models.EntityCandidate, many=True, params=params)
+
+
+def merge_entities(scope: Scope, source_id: UUID, into: UUID) -> Call:
+    return Call(
+        "POST", f"/v1/entities/{source_id}/merge", models.MergeResult, json={"scope": scope.body(), "into": str(into)}
+    )
+
+
+def split_merge(operation_id: UUID) -> Call:
+    return Call("POST", f"/v1/merges/{operation_id}/split", models.SplitResult, json={})

@@ -265,6 +265,18 @@ class AsyncMemory:
         result: models.FactHistory = await self.send(calls.history(self._scope, fact_id))
         return result
 
+    async def possible_duplicates(self, entity_id: UUID | None = None) -> list[models.EntityCandidate]:
+        result: list[models.EntityCandidate] = await self.send(calls.entity_candidates(self._scope, entity_id))
+        return result
+
+    async def merge_entities(self, source_id: UUID, *, into: UUID) -> models.MergeResult:
+        result: models.MergeResult = await self.send(calls.merge_entities(self._scope, source_id, into))
+        return result
+
+    async def split_merge(self, merge_operation_id: UUID) -> models.SplitResult:
+        result: models.SplitResult = await self.send(calls.split_merge(merge_operation_id))
+        return result
+
     async def step_view(self, run_id: str, number: int) -> models.StepView:
         result: models.StepView = await self.send(calls.step(run_id, number))
         return result

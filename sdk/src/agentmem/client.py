@@ -289,6 +289,18 @@ class _Operations(ABC):
         result: models.EntityTimeline = self._execute(calls.timeline(self._scope, entity_id))
         return result
 
+    def possible_duplicates(self, entity_id: UUID | None = None) -> list[models.EntityCandidate]:
+        result: list[models.EntityCandidate] = self._execute(calls.entity_candidates(self._scope, entity_id))
+        return result
+
+    def merge_entities(self, source_id: UUID, *, into: UUID) -> models.MergeResult:
+        result: models.MergeResult = self._execute(calls.merge_entities(self._scope, source_id, into))
+        return result
+
+    def split_merge(self, merge_operation_id: UUID) -> models.SplitResult:
+        result: models.SplitResult = self._execute(calls.split_merge(merge_operation_id))
+        return result
+
 
 class Memory(_Operations):
     def __init__(

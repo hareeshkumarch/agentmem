@@ -34,7 +34,7 @@ from agentmem_server.services.fencing import check_claim
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
-from agentmem_server.store.entities import EntityThresholds, get_entity, resolve_or_create_entity
+from agentmem_server.store.entities import get_entity, resolve_or_create_entity
 from agentmem_server.store.episodes import store_episode
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
@@ -51,13 +51,6 @@ class _Names:
 class WriteService:
     def __init__(self, runtime: Runtime) -> None:
         self._rt = runtime
-
-    @property
-    def _thresholds(self) -> EntityThresholds:
-        resolution = self._rt.settings.resolution
-        return EntityThresholds(
-            trigram=resolution.entity_trigram_threshold, embedding=resolution.entity_embedding_threshold
-        )
 
     def register_predicate(self, project: Project, data: PredicateInput, ctx: WriteContext) -> PredicateView:
         name = predicate_store.predicate_name(data.name)
@@ -412,7 +405,7 @@ class WriteService:
             entity_type=data.subject_type,
             model=self._rt.embedder.model_id,
             vector=vectors[names.subject],
-            thresholds=self._thresholds,
+            thresholds=self._rt.entity_thresholds,
         ).entity
 
     def _object(
@@ -435,7 +428,7 @@ class WriteService:
                 entity_type=obj.entity_type,
                 model=self._rt.embedder.model_id,
                 vector=vectors[names.object_entity],
-                thresholds=self._thresholds,
+                thresholds=self._rt.entity_thresholds,
             ).entity
             return ResolvedObject(ValueType.ENTITY, entity, None)
         value_type = obj.value_type or infer_value_type(obj.value)

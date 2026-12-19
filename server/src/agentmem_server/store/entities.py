@@ -23,6 +23,33 @@ class EntityMatch:
 class EntityThresholds:
     trigram: float
     embedding: float
+    margin: float
+    review_trigram: float
+    review_embedding: float
+
+
+@dataclass(frozen=True)
+class _Candidate:
+    row: dict[str, Any]
+    trigram: float
+    embedding: float
+    thresholds: EntityThresholds
+
+    @property
+    def strength(self) -> float:
+        return max(self.trigram / self.thresholds.trigram, self.embedding / self.thresholds.embedding)
+
+    @property
+    def method(self) -> str:
+        return (
+            "trigram"
+            if self.trigram / self.thresholds.trigram >= self.embedding / self.thresholds.embedding
+            else "embedding"
+        )
+
+    @property
+    def score(self) -> float:
+        return self.trigram if self.method == "trigram" else self.embedding
 
 
 def _type_compatible(wanted: str | None, actual: str | None) -> bool:
@@ -35,7 +62,8 @@ def _ref(row: dict[str, Any]) -> EntityRef:
 
 def get_entity(conn: Connection, entity_id: UUID, visible: Sequence[UUID]) -> EntityRef:
     row = conn.execute(
-        "SELECT id, name, type FROM entities WHERE id = %s AND scope_id = ANY(%s)", (entity_id, list(visible))
+        "SELECT id, name, type FROM entities WHERE id = %s AND scope_id = ANY(%s) AND merged_into IS NULL",
+        (entity_id, list(visible)),
     ).fetchone()
     if row is None:
         raise NotFoundError("entity not found in this scope")
@@ -46,40 +74,43 @@ def _exact(conn: Connection, visible: Sequence[UUID], alias_norm: str) -> list[d
     return conn.execute(
         "SELECT DISTINCT e.id, e.name, e.type, e.created_at FROM entity_aliases a "
         "JOIN entities e ON e.id = a.entity_id "
-        "WHERE a.scope_id = ANY(%s) AND a.alias_norm = %s ORDER BY e.created_at",
+        "WHERE a.scope_id = ANY(%s) AND a.alias_norm = %s AND e.merged_into IS NULL ORDER BY e.created_at",
         (list(visible), alias_norm),
     ).fetchall()
 
 
-def _trigram(conn: Connection, visible: Sequence[UUID], alias_norm: str, threshold: float) -> list[dict[str, Any]]:
-    return conn.execute(
-        "SELECT e.id, e.name, e.type, max(similarity(a.alias_norm, %s)) AS score "
-        "FROM entity_aliases a JOIN entities e ON e.id = a.entity_id "
-        "WHERE a.scope_id = ANY(%s) AND similarity(a.alias_norm, %s) >= %s "
-        "GROUP BY e.id, e.name, e.type ORDER BY score DESC, e.id LIMIT 10",
-        (alias_norm, list(visible), alias_norm, threshold),
-    ).fetchall()
-
-
-def _by_embedding(
-    conn: Connection, visible: Sequence[UUID], model: str, vector: Sequence[float], threshold: float
-) -> list[dict[str, Any]]:
-    return conn.execute(
-        "SELECT e.id, e.name, e.type, 1 - (ee.embedding <=> %s::vector) AS score "
-        "FROM entity_embeddings ee JOIN entities e ON e.id = ee.entity_id "
-        "WHERE e.scope_id = ANY(%s) AND ee.model = %s AND 1 - (ee.embedding <=> %s::vector) >= %s "
-        "ORDER BY score DESC, e.id LIMIT 10",
-        (list(vector), list(visible), model, list(vector), threshold),
-    ).fetchall()
-
-
-def _embedding_scores(conn: Connection, ids: Sequence[UUID], model: str, vector: Sequence[float]) -> dict[UUID, float]:
+def _candidates(
+    conn: Connection,
+    visible: Sequence[UUID],
+    alias_norm: str,
+    model: str,
+    vector: Sequence[float],
+    thresholds: EntityThresholds,
+) -> list[_Candidate]:
     rows = conn.execute(
-        "SELECT entity_id, 1 - (embedding <=> %s::vector) AS score FROM entity_embeddings "
-        "WHERE entity_id = ANY(%s) AND model = %s",
-        (list(vector), list(ids), model),
+        "WITH lexical AS ("
+        " SELECT a.entity_id, max(similarity(a.alias_norm, %(alias)s)) AS trigram FROM entity_aliases a"
+        " WHERE a.scope_id = ANY(%(visible)s) AND similarity(a.alias_norm, %(alias)s) >= %(review_trigram)s"
+        " GROUP BY a.entity_id"
+        "), semantic AS ("
+        " SELECT ee.entity_id, 1 - (ee.embedding <=> %(vector)s::vector) AS embedding FROM entity_embeddings ee"
+        " JOIN entities e ON e.id = ee.entity_id"
+        " WHERE e.scope_id = ANY(%(visible)s) AND ee.model = %(model)s"
+        " AND 1 - (ee.embedding <=> %(vector)s::vector) >= %(review_embedding)s"
+        ") SELECT e.id, e.name, e.type, coalesce(l.trigram, 0) AS trigram, coalesce(s.embedding, 0) AS embedding"
+        " FROM entities e LEFT JOIN lexical l ON l.entity_id = e.id LEFT JOIN semantic s ON s.entity_id = e.id"
+        " WHERE (l.entity_id IS NOT NULL OR s.entity_id IS NOT NULL) AND e.merged_into IS NULL",
+        {
+            "alias": alias_norm,
+            "visible": list(visible),
+            "review_trigram": thresholds.review_trigram,
+            "vector": list(vector),
+            "model": model,
+            "review_embedding": thresholds.review_embedding,
+        },
     ).fetchall()
-    return {row["entity_id"]: float(row["score"]) for row in rows}
+    found = [_Candidate(row, float(row["trigram"]), float(row["embedding"]), thresholds) for row in rows]
+    return sorted(found, key=lambda candidate: (-candidate.strength, str(candidate.row["id"])))
 
 
 def resolve_or_create_entity(
@@ -99,31 +130,43 @@ def resolve_or_create_entity(
         raise ValidationFailedError("entity names cannot be empty")
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (stable_lock_key("entity", str(write_scope), alias_norm),))
     exact = [row for row in _exact(conn, visible, alias_norm) if _type_compatible(entity_type, row["type"])]
+    if entity_type is not None and len(exact) > 1:
+        typed = [row for row in exact if row["type"] is not None]
+        exact = typed or exact
     if len(exact) == 1:
         return EntityMatch(_ref(exact[0]), "alias", 1.0, created=False)
     if len(exact) > 1:
-        typed = [row for row in exact if entity_type is not None and row["type"] is not None]
-        pool = typed or exact
-        scores = _embedding_scores(conn, [row["id"] for row in pool], model, vector)
-        best = max(pool, key=lambda row: (scores.get(row["id"], -1.0), -row["created_at"].timestamp()))
-        return EntityMatch(_ref(best), "alias_ambiguous", scores.get(best["id"], 1.0), created=False)
-    fuzzy = [
-        row
-        for row in _trigram(conn, visible, alias_norm, thresholds.trigram)
-        if _type_compatible(entity_type, row["type"])
+        created = create_entity(conn, write_scope, clean, entity_type, model, vector)
+        record_candidates(conn, created.id, [(row["id"], "alias", 1.0) for row in exact])
+        return EntityMatch(created, "created_ambiguous", 0.0, created=True)
+    candidates = [
+        candidate
+        for candidate in _candidates(conn, visible, alias_norm, model, vector, thresholds)
+        if _type_compatible(entity_type, candidate.row["type"])
     ]
-    if fuzzy:
-        return EntityMatch(_ref(fuzzy[0]), "trigram", float(fuzzy[0]["score"]), created=False)
-    semantic = [
-        row
-        for row in _by_embedding(conn, visible, model, vector, thresholds.embedding)
-        if _type_compatible(entity_type, row["type"])
-    ]
-    if semantic:
-        add_alias(conn, semantic[0]["id"], write_scope, clean)
-        return EntityMatch(_ref(semantic[0]), "embedding", float(semantic[0]["score"]), created=False)
+    best = candidates[0] if candidates else None
+    runner_up = candidates[1] if len(candidates) > 1 else None
+    if (
+        best is not None
+        and best.strength >= 1.0
+        and (runner_up is None or best.strength - runner_up.strength >= thresholds.margin)
+    ):
+        add_alias(conn, best.row["id"], write_scope, clean)
+        return EntityMatch(_ref(best.row), best.method, best.score, created=False)
     created = create_entity(conn, write_scope, clean, entity_type, model, vector)
+    if candidates:
+        record_candidates(conn, created.id, [(c.row["id"], c.method, c.score) for c in candidates])
+        return EntityMatch(created, "created_ambiguous", 0.0, created=True)
     return EntityMatch(created, "created", 1.0, created=True)
+
+
+def record_candidates(conn: Connection, entity_id: UUID, candidates: Sequence[tuple[UUID, str, float]]) -> None:
+    for candidate_id, method, score in candidates:
+        conn.execute(
+            "INSERT INTO entity_candidates (entity_id, candidate_id, method, score) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (entity_id, candidate_id) DO NOTHING",
+            (entity_id, candidate_id, method, score),
+        )
 
 
 def create_entity(
@@ -169,7 +212,7 @@ def list_entities(
         "SELECT e.id, e.scope_id, e.name, e.type, e.created_at, "
         "coalesce(array_agg(a.alias ORDER BY a.alias) FILTER (WHERE a.alias IS NOT NULL), '{}') AS aliases "
         "FROM entities e LEFT JOIN entity_aliases a ON a.entity_id = e.id "
-        f"WHERE e.scope_id = ANY(%s){filter_sql} "
+        f"WHERE e.scope_id = ANY(%s) AND e.merged_into IS NULL{filter_sql} "
         "GROUP BY e.id ORDER BY e.name, e.id LIMIT %s OFFSET %s",
         params,
     ).fetchall()
@@ -192,7 +235,7 @@ def entities_named_in(conn: Connection, visible: Sequence[UUID], text: str, thre
         return []
     rows = conn.execute(
         "SELECT DISTINCT a.entity_id FROM entity_aliases a JOIN entities e ON e.id = a.entity_id "
-        "WHERE a.scope_id = ANY(%s) AND word_similarity(a.alias_norm, %s) >= %s",
+        "WHERE a.scope_id = ANY(%s) AND e.merged_into IS NULL AND word_similarity(a.alias_norm, %s) >= %s",
         (list(visible), normalized, threshold),
     ).fetchall()
     return [row["entity_id"] for row in rows]

@@ -37,7 +37,7 @@ from agentmem_server.services.fencing import check_claim, check_episode
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
-from agentmem_server.store.entities import EntityThresholds, resolve_or_create_entity
+from agentmem_server.store.entities import resolve_or_create_entity
 from agentmem_server.store.episodes import episode_hash, find_duplicate, store_episode
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
@@ -273,7 +273,7 @@ class IngestService:
         claim = item.claim
         model = self._rt.embedder.model_id
         resolution = self._rt.settings.resolution
-        thresholds = EntityThresholds(resolution.entity_trigram_threshold, resolution.entity_embedding_threshold)
+        thresholds = self._rt.entity_thresholds
         predicate = self._predicate(conn, project, item, vectors, ctx)
         subject = resolve_or_create_entity(
             conn,

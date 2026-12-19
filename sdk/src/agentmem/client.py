@@ -147,6 +147,10 @@ class _Operations(ABC):
                 raise TimeoutError(f"job {job_id} is still {current.status} after {timeout} seconds")
             time.sleep(poll)
 
+    def publish(self, fact_id: UUID, *, to: str) -> models.WriteResult:
+        result: models.WriteResult = self._execute(calls.publish(self._scope, fact_id, to))
+        return result
+
     def memory_version(self) -> str:
         result: models.Version = self._execute(calls.memory_version())
         return result.memory_version

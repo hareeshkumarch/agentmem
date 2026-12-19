@@ -134,6 +134,10 @@ def runs(parent_run_id: str | None, limit: int) -> Call:
     return Call("GET", "/v1/runs", models.RunSummary, many=True, params=params)
 
 
+def publish(scope: Scope, fact_id: UUID, to: str) -> Call:
+    return Call("POST", f"/v1/facts/{fact_id}/publish", models.WriteResult, json={"scope": scope.body(), "to": to})
+
+
 def memory_version() -> Call:
     return Call("GET", "/v1/version", models.Version)
 

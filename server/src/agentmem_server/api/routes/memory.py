@@ -9,7 +9,7 @@ from pydantic import Field
 
 from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.api.idempotency import WriteContextDep, run_once
-from agentmem_server.domain.enums import FactStatus
+from agentmem_server.domain.enums import FactStatus, ScopeKind
 from agentmem_server.domain.inputs import CorrectionInput, EpisodeInput, FactInput, RetractionInput
 from agentmem_server.domain.models import EpisodeView, FactView, Model, ScopeRef, TimeFilter, WriteResult
 from agentmem_server.domain.values import ensure_aware
@@ -37,6 +37,11 @@ class BatchBody(Model):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     facts: list[FactInput] = Field(min_length=1)
     atomic: bool = True
+
+
+class PublishBody(Model):
+    scope: ScopeRef = Field(default_factory=ScopeRef)
+    to: ScopeKind
 
 
 class CorrectionBody(Model):
@@ -172,6 +177,24 @@ def correct(
         response,
         WriteResult,
         lambda ctx: services.writes.correct(project, body.scope, fact_id, body.correction, ctx),
+    )
+
+
+@router.post("/facts/{fact_id}/publish", response_model=WriteResult)
+def publish(
+    fact_id: UUID,
+    body: PublishBody,
+    services: ServicesDep,
+    project: ProjectDep,
+    ctx: WriteContextDep,
+    response: Response,
+) -> WriteResult:
+    return run_once(
+        services,
+        ctx,
+        response,
+        WriteResult,
+        lambda ctx: services.writes.publish(project, body.scope, fact_id, body.to, ctx),
     )
 
 

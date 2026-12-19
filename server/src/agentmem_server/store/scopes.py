@@ -67,6 +67,20 @@ def resolve_scope(conn: Connection, project: Project, ref: ScopeRef, *, create: 
     return parent
 
 
+def ancestor_of_kind(conn: Connection, scope_id: UUID, kind: ScopeKind) -> UUID:
+    row = conn.execute(
+        "WITH RECURSIVE up AS ("
+        " SELECT id, parent_id, kind, 0 AS depth FROM scopes WHERE id = %s"
+        " UNION ALL SELECT s.id, s.parent_id, s.kind, up.depth + 1 FROM scopes s JOIN up ON s.id = up.parent_id"
+        ") SELECT id FROM up WHERE kind = %s AND depth > 0",
+        (scope_id, kind.value),
+    ).fetchone()
+    if row is None:
+        raise ValidationFailedError(f"the fact's scope has no {kind.value} scope above it to publish to")
+    ancestor: UUID = row["id"]
+    return ancestor
+
+
 def visible_scope_ids(conn: Connection, scope_id: UUID) -> list[UUID]:
     rows = conn.execute(
         "WITH RECURSIVE up AS ("

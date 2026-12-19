@@ -96,6 +96,7 @@ class OperationKind(StrEnum):
     ENTITY_MERGE = "entity_merge"
     ENTITY_SPLIT = "entity_split"
     PREDICATE = "predicate"
+    PUBLISH = "publish"
 
 
 class EraseTargetKind(StrEnum):

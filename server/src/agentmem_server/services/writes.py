@@ -10,9 +10,12 @@ from agentmem_server.db.pool import Connection
 from agentmem_server.domain.enums import (
     Cardinality,
     ClaimOrigin,
+    EpisodeKind,
+    FactStatus,
     OperationKind,
     Polarity,
     PredicateOrigin,
+    ScopeKind,
     TimePrecision,
     ValueType,
 )
@@ -40,7 +43,7 @@ from agentmem_server.store import predicates as predicate_store
 from agentmem_server.store.entities import get_entity, resolve_or_create_entity
 from agentmem_server.store.episodes import store_episode
 from agentmem_server.store.log import WriteContext, record_operation
-from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.store.scopes import Project, ancestor_of_kind, resolve_scope, visible_scope_ids
 
 DIRECT_EXTRACTOR_VERSION = "direct-api/1"
 
@@ -274,6 +277,116 @@ class WriteService:
             model=model,
         )
         return WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids))
+
+    def publish(
+        self, project: Project, scope: ScopeRef, fact_id: UUID, target_kind: ScopeKind, ctx: WriteContext
+    ) -> WriteResult:
+        model = self._rt.embedder.model_id
+        with self._rt.db.connection() as conn:
+            caller = resolve_scope(conn, project, scope, create=False)
+            fact = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, caller))
+            if fact.superseded_at is not None or fact.status is not FactStatus.ASSERTED:
+                raise ConflictError("only a current, asserted fact can be published")
+            target_scope = ancestor_of_kind(conn, fact.scope_id, target_kind)
+            stored = conn.execute(
+                "SELECT embedding FROM fact_embeddings WHERE fact_id = %s AND model = %s", (fact.id, model)
+            ).fetchone()
+            sources = [str(source.episode_id) for source in fact_store.fact_sources(conn, fact.id)]
+            conn.rollback()
+        object_name = fact.object.entity.name if fact.object.entity is not None else None
+        vectors = self._rt.embed_many([fact.subject.name, object_name or "", fact.statement])
+        embedding = stored["embedding"].to_list() if stored is not None else vectors[fact.statement]
+        with self._rt.db.transaction() as conn:
+            visible = visible_scope_ids(conn, target_scope)
+            predicate = predicate_store.require_predicate(conn, project.id, fact.predicate)
+            subject = resolve_or_create_entity(
+                conn,
+                write_scope=target_scope,
+                visible=visible,
+                name=fact.subject.name,
+                entity_type=fact.subject.type,
+                model=model,
+                vector=vectors[fact.subject.name],
+                thresholds=self._rt.entity_thresholds,
+            ).entity
+            if fact.object.entity is not None and object_name is not None:
+                obj = ResolvedObject(
+                    ValueType.ENTITY,
+                    resolve_or_create_entity(
+                        conn,
+                        write_scope=target_scope,
+                        visible=visible,
+                        name=object_name,
+                        entity_type=fact.object.entity.type,
+                        model=model,
+                        vector=vectors[object_name],
+                        thresholds=self._rt.entity_thresholds,
+                    ).entity,
+                    None,
+                )
+            else:
+                obj = ResolvedObject(fact.object.value_type, None, fact.object.value)
+            check_claim(
+                conn,
+                project_id=project.id,
+                scope_id=target_scope,
+                visible=visible,
+                subject=subject.name,
+                predicate=fact.predicate,
+                obj=fact.object.display or None,
+                statement=fact.statement,
+                allow=False,
+                ctx=ctx,
+            )
+            episode = store_episode(
+                conn,
+                scope_id=target_scope,
+                kind=EpisodeKind.MANUAL,
+                author=ctx.actor,
+                run_id=ctx.run_id,
+                step=ctx.step,
+                content=fact.statement,
+                metadata={"origin": "publish", "published_from": str(fact.id), "source_episodes": sources},
+                occurred_at=None,
+            )
+            change = apply_claim(
+                conn,
+                project_id=project.id,
+                scope_id=target_scope,
+                claim=ResolvedClaim(
+                    subject=subject,
+                    predicate=predicate,
+                    obj=obj,
+                    statement=fact.statement,
+                    confidence=fact.confidence,
+                    trust=fact.trust,
+                    valid_from=fact.valid_from,
+                    precision=fact.valid_from_precision,
+                    observed_at=episode.occurred_at,
+                    polarity=Polarity.ASSERT,
+                    replaces_key=None,
+                    target_fact_id=None,
+                    embedding=embedding,
+                    origin=fact.origin,
+                ),
+                source=ClaimSource(episode.id, (0, len(fact.statement)), DIRECT_EXTRACTOR_VERSION),
+                ctx=ctx,
+                model=model,
+            )
+            record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=target_scope,
+                kind=OperationKind.PUBLISH.value,
+                rule=f"publish: {fact.predicate} shared to the {target_kind.value} scope",
+                ctx=ctx,
+                fact_ids=[fact.id, *change.fact_ids],
+                payload={"published_from": str(fact.id), "result_fact_id": str(change.result_fact_id)},
+            )
+            return ctx.finish(
+                conn,
+                WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
+            )
 
     def correct(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext

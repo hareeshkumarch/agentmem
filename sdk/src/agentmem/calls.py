@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -163,19 +163,54 @@ def retract(scope: Scope, fact_id: UUID, reason: str, source_text: str | None) -
     )
 
 
+@dataclass(frozen=True)
+class Filters:
+    predicates: Sequence[str] | None = None
+    entity_ids: Sequence[UUID] | None = None
+    statuses: Sequence[str] | None = None
+
+    def body(self) -> dict[str, Any] | None:
+        body: dict[str, Any] = {}
+        if self.predicates:
+            body["predicates"] = list(self.predicates)
+        if self.entity_ids:
+            body["entity_ids"] = [str(item) for item in self.entity_ids]
+        if self.statuses:
+            body["statuses"] = list(self.statuses)
+        return body or None
+
+
 def search(
-    scope: Scope, query: str, as_of: datetime | None, known_at: datetime | None, include_history: bool, k: int | None
+    scope: Scope,
+    query: str,
+    as_of: datetime | None,
+    known_at: datetime | None,
+    include_history: bool,
+    k: int | None,
+    filters: Filters | None = None,
 ) -> Call:
     return Call(
         "POST",
         "/v1/search",
         models.SearchResult,
-        json={"scope": scope.body(), "query": query, "time": _time(as_of, known_at, include_history), "k": k},
+        json={
+            "scope": scope.body(),
+            "query": query,
+            "time": _time(as_of, known_at, include_history),
+            "k": k,
+            "filters": filters.body() if filters else None,
+        },
     )
 
 
 def context(
-    scope: Scope, query: str, token_budget: int, as_of: datetime | None, known_at: datetime | None, k: int | None
+    scope: Scope,
+    query: str,
+    token_budget: int,
+    as_of: datetime | None,
+    known_at: datetime | None,
+    k: int | None,
+    filters: Filters | None = None,
 ) -> Call:
     return Call(
         "POST",
@@ -187,6 +222,7 @@ def context(
             "token_budget": token_budget,
             "time": _time(as_of, known_at, False),
             "k": k,
+            "filters": filters.body() if filters else None,
         },
     )
 

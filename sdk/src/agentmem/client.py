@@ -4,7 +4,7 @@ import itertools
 import time
 import uuid
 from abc import ABC, abstractmethod
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 
 from agentmem import calls, models
-from agentmem.calls import Call, Scope, Value
+from agentmem.calls import Call, Filters, Scope, Value
 from agentmem.errors import AgentMemError
 from agentmem.retry import RetryPolicy, idempotency_headers
 
@@ -233,9 +233,14 @@ class _Operations(ABC):
         known_at: datetime | None = None,
         include_history: bool = False,
         k: int | None = None,
+        predicates: Sequence[str] | None = None,
+        entity_ids: Sequence[UUID] | None = None,
+        statuses: Sequence[str] | None = None,
     ) -> list[models.SearchHit]:
         result: models.SearchResult = self._execute(
-            calls.search(self._scope, query, as_of, known_at, include_history, k)
+            calls.search(
+                self._scope, query, as_of, known_at, include_history, k, Filters(predicates, entity_ids, statuses)
+            )
         )
         return result.hits
 
@@ -247,9 +252,14 @@ class _Operations(ABC):
         as_of: datetime | None = None,
         known_at: datetime | None = None,
         k: int | None = None,
+        predicates: Sequence[str] | None = None,
+        entity_ids: Sequence[UUID] | None = None,
+        statuses: Sequence[str] | None = None,
     ) -> models.ContextResult:
         result: models.ContextResult = self._execute(
-            calls.context(self._scope, query, token_budget, as_of, known_at, k)
+            calls.context(
+                self._scope, query, token_budget, as_of, known_at, k, Filters(predicates, entity_ids, statuses)
+            )
         )
         return result
 

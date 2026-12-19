@@ -175,11 +175,13 @@ def retract(
 
 @router.post("/search", response_model=SearchResponse)
 def search(body: SearchBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> SearchResponse:
-    request = SearchRequest(query=body.query, time=body.time, k=body.k)
+    request = SearchRequest(query=body.query, time=body.time, k=body.k, filters=body.filters)
     return services.reads.search(project, body.scope, request, ctx)
 
 
 @router.post("/context", response_model=ContextResponse)
 def context(body: ContextBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> ContextResponse:
-    request = ContextRequest(query=body.query, time=body.time, token_budget=body.token_budget, k=body.k)
+    request = ContextRequest(
+        query=body.query, time=body.time, token_budget=body.token_budget, k=body.k, filters=body.filters
+    )
     return services.reads.context(project, body.scope, request, ctx)

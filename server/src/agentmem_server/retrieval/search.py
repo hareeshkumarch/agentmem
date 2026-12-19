@@ -10,10 +10,11 @@ from psycopg import sql
 
 from agentmem_server.config import RetrievalSettings
 from agentmem_server.db.pool import Connection, vector_param
-from agentmem_server.domain.models import FactView, Model, TimeFilter
+from agentmem_server.domain.models import FactFilter, FactView, Model, TimeFilter
 from agentmem_server.retrieval.fusion import recency_factor, reciprocal_rank_fusion
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
+from agentmem_server.store.predicates import predicate_name
 
 
 class SearchHit(Model):
@@ -39,12 +40,12 @@ def query_terms(text: str) -> list[str]:
 def _vector_ranked(
     conn: Connection,
     visible: Sequence[UUID],
-    time: TimeFilter,
+    clause: fact_store.Clause,
     model: str,
     vector: Sequence[float],
     limit: int,
 ) -> list[UUID]:
-    where, params = fact_store.time_clause(time)
+    where, params = clause.where, list(clause.params)
     rows = conn.execute(
         "SELECT f.id FROM facts f JOIN fact_embeddings fe ON fe.fact_id = f.id AND fe.model = %s "
         f"WHERE f.scope_id = ANY(%s) AND {where} ORDER BY fe.embedding <=> %s::vector, f.id LIMIT %s",
@@ -77,7 +78,7 @@ def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
 def _indexed_vector_ranked(
     conn: Connection,
     visible: Sequence[UUID],
-    time: TimeFilter,
+    clause: fact_store.Clause,
     model: str,
     vector: Sequence[float],
     limit: int,
@@ -86,7 +87,7 @@ def _indexed_vector_ranked(
 ) -> list[UUID] | None:
     if len(vector) != dimensions:
         return None
-    where, params = fact_store.time_clause(time)
+    where, params = clause.where, list(clause.params)
     fetch = limit * settings.vector_overfetch
     while True:
         window = min(fetch, settings.hnsw_max_ef_search)
@@ -107,11 +108,11 @@ def _indexed_vector_ranked(
 
 
 def _text_ranked(
-    conn: Connection, visible: Sequence[UUID], time: TimeFilter, terms: Sequence[str], limit: int
+    conn: Connection, visible: Sequence[UUID], clause: fact_store.Clause, terms: Sequence[str], limit: int
 ) -> list[UUID]:
     if not terms:
         return []
-    where, params = fact_store.time_clause(time)
+    where, params = clause.where, list(clause.params)
     tsquery = " | ".join(f"'{term}'" for term in terms)
     rows = conn.execute(
         "SELECT f.id FROM facts f, to_tsquery('simple', %s) q "
@@ -123,9 +124,9 @@ def _text_ranked(
 
 
 def _fuzzy_ranked(
-    conn: Connection, visible: Sequence[UUID], time: TimeFilter, query: str, threshold: float, limit: int
+    conn: Connection, visible: Sequence[UUID], clause: fact_store.Clause, query: str, threshold: float, limit: int
 ) -> list[UUID]:
-    where, params = fact_store.time_clause(time)
+    where, params = clause.where, list(clause.params)
     conn.execute(sql.SQL("SET LOCAL pg_trgm.word_similarity_threshold = {}").format(sql.Literal(threshold)))
     rows = conn.execute(
         "SELECT f.id FROM facts f "
@@ -137,11 +138,16 @@ def _fuzzy_ranked(
 
 
 def _entity_ranked(
-    conn: Connection, visible: Sequence[UUID], time: TimeFilter, entity_ids: Sequence[UUID], query: str, limit: int
+    conn: Connection,
+    visible: Sequence[UUID],
+    clause: fact_store.Clause,
+    entity_ids: Sequence[UUID],
+    query: str,
+    limit: int,
 ) -> list[UUID]:
     if not entity_ids:
         return []
-    where, params = fact_store.time_clause(time)
+    where, params = clause.where, list(clause.params)
     rows = conn.execute(
         "SELECT f.id FROM facts f WHERE f.scope_id = ANY(%s) AND "
         f"(f.subject_id = ANY(%s) OR f.object_entity_id = ANY(%s)) AND {where} "
@@ -163,19 +169,23 @@ def search_facts(
     settings: RetrievalSettings,
     reference_time: datetime,
     index_dimensions: int | None = None,
+    filters: FactFilter | None = None,
+    distinct: bool = True,
 ) -> list[SearchHit]:
     pool = max(settings.candidate_pool, k)
+    predicates = [predicate_name(name) for name in filters.predicates or []] if filters is not None else []
+    clause = fact_store.fact_clause(time, filters, predicates=predicates)
     entity_ids = entities_named_in(conn, visible, query, settings.entity_match_threshold)
     vector_ids = (
-        _indexed_vector_ranked(conn, visible, time, model, vector, pool, index_dimensions, settings)
+        _indexed_vector_ranked(conn, visible, clause, model, vector, pool, index_dimensions, settings)
         if index_dimensions is not None and estimated_embeddings(conn) >= settings.vector_index_min_rows
         else None
     )
     ranked = {
-        "vector": vector_ids if vector_ids is not None else _vector_ranked(conn, visible, time, model, vector, pool),
-        "text": _text_ranked(conn, visible, time, query_terms(query), pool),
-        "fuzzy": _fuzzy_ranked(conn, visible, time, query, settings.fuzzy_threshold, pool),
-        "entity": _entity_ranked(conn, visible, time, entity_ids, query, pool),
+        "vector": vector_ids if vector_ids is not None else _vector_ranked(conn, visible, clause, model, vector, pool),
+        "text": _text_ranked(conn, visible, clause, query_terms(query), pool),
+        "fuzzy": _fuzzy_ranked(conn, visible, clause, query, settings.fuzzy_threshold, pool),
+        "entity": _entity_ranked(conn, visible, clause, entity_ids, query, pool),
     }
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     views = {view.id: view for view in fact_store.get_facts(conn, list(fused))}
@@ -192,7 +202,22 @@ def search_facts(
         )
         hits.append(SearchHit(fact=view, score=nudged, matched_by=candidate.matched_by))
     hits.sort(key=lambda hit: (-hit.score, str(hit.fact.id)))
+    if distinct:
+        hits = _distinct(hits)
     return hits[:k]
+
+
+def _distinct(hits: Sequence[SearchHit]) -> list[SearchHit]:
+    seen: set[tuple[Any, ...]] = set()
+    kept: list[SearchHit] = []
+    for hit in hits:
+        fact = hit.fact
+        key = (fact.subject.id, fact.predicate, fact.object.display, fact.valid_from, fact.valid_to, fact.status)
+        if key in seen:
+            continue
+        seen.add(key)
+        kept.append(hit)
+    return kept
 
 
 def predecessors(conn: Connection, facts: Sequence[FactView], time: TimeFilter) -> dict[UUID, dict[str, Any]]:

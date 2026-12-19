@@ -19,7 +19,7 @@ from agentmem_server.domain.enums import (
     ValueType,
 )
 from agentmem_server.domain.errors import ConflictError, NotFoundError
-from agentmem_server.domain.models import EntityRef, FactObjectView, FactView, SourceView, TimeFilter
+from agentmem_server.domain.models import EntityRef, FactFilter, FactObjectView, FactView, SourceView, TimeFilter
 from agentmem_server.domain.values import ScalarValue, display_value
 
 FACT_SELECT = (
@@ -125,6 +125,29 @@ def time_clause(time: TimeFilter, alias: str = "f") -> tuple[str, list[Any]]:
             )
             params.extend([instant, instant])
     return " AND ".join(clauses), params
+
+
+@dataclass(frozen=True)
+class Clause:
+    where: str
+    params: list[Any]
+
+
+def fact_clause(
+    time: TimeFilter, filters: FactFilter | None = None, alias: str = "f", predicates: Sequence[str] | None = None
+) -> Clause:
+    where, params = time_clause(time, alias)
+    parts = [where]
+    if predicates:
+        parts.append(f"{alias}.predicate = ANY(%s)")
+        params.append(list(predicates))
+    if filters is not None and filters.entity_ids:
+        parts.append(f"({alias}.subject_id = ANY(%s) OR {alias}.object_entity_id = ANY(%s))")
+        params.extend([list(filters.entity_ids), list(filters.entity_ids)])
+    if filters is not None and filters.statuses:
+        parts.append(f"{alias}.status = ANY(%s::fact_status[])")
+        params.append([status.value for status in filters.statuses])
+    return Clause(" AND ".join(parts), params)
 
 
 def lock_current(conn: Connection, scope_id: UUID, subject_id: UUID, predicate: str) -> list[dict[str, Any]]:

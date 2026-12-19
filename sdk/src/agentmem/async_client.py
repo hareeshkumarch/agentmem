@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
@@ -12,7 +12,7 @@ from uuid import UUID
 import httpx
 
 from agentmem import calls, models
-from agentmem.calls import Call, Scope, Value
+from agentmem.calls import Call, Filters, Scope, Value
 from agentmem.client import DEFAULT_URL, _decode, _fact_body, _headers, _run_headers
 from agentmem.retry import RetryPolicy, idempotency_headers
 
@@ -229,9 +229,14 @@ class AsyncMemory:
         known_at: datetime | None = None,
         include_history: bool = False,
         k: int | None = None,
+        predicates: Sequence[str] | None = None,
+        entity_ids: Sequence[UUID] | None = None,
+        statuses: Sequence[str] | None = None,
     ) -> list[models.SearchHit]:
         result: models.SearchResult = await self.send(
-            calls.search(self._scope, query, as_of, known_at, include_history, k)
+            calls.search(
+                self._scope, query, as_of, known_at, include_history, k, Filters(predicates, entity_ids, statuses)
+            )
         )
         return result.hits
 
@@ -243,9 +248,14 @@ class AsyncMemory:
         as_of: datetime | None = None,
         known_at: datetime | None = None,
         k: int | None = None,
+        predicates: Sequence[str] | None = None,
+        entity_ids: Sequence[UUID] | None = None,
+        statuses: Sequence[str] | None = None,
     ) -> models.ContextResult:
         result: models.ContextResult = await self.send(
-            calls.context(self._scope, query, token_budget, as_of, known_at, k)
+            calls.context(
+                self._scope, query, token_budget, as_of, known_at, k, Filters(predicates, entity_ids, statuses)
+            )
         )
         return result
 

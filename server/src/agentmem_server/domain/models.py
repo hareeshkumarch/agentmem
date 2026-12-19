@@ -173,3 +173,9 @@ class TimeFilter(Model):
         if self.include_history and self.as_of is not None:
             raise ValueError("include_history and as_of cannot be combined")
         return self
+
+
+class FactFilter(Model):
+    predicates: list[str] | None = Field(default=None, max_length=100)
+    entity_ids: list[UUID] | None = Field(default=None, max_length=100)
+    statuses: list[FactStatus] | None = None

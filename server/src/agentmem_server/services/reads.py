@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from agentmem_server.domain.models import FactView, Model, ScopeRef, TimeFilter
+from agentmem_server.domain.models import FactFilter, FactView, Model, ScopeRef, TimeFilter
 from agentmem_server.domain.values import ensure_aware
 from agentmem_server.retrieval.packing import fact_line, pack
 from agentmem_server.retrieval.search import SearchHit, predecessors, search_facts
@@ -21,6 +21,7 @@ class SearchRequest(Model):
     query: str = Field(min_length=1, max_length=10_000)
     time: TimeFilter = Field(default_factory=TimeFilter)
     k: int | None = Field(default=None, ge=1)
+    filters: FactFilter | None = None
 
 
 class SearchResponse(Model):
@@ -34,6 +35,7 @@ class ContextRequest(Model):
     time: TimeFilter = Field(default_factory=TimeFilter)
     token_budget: int = Field(ge=1, le=200_000)
     k: int | None = Field(default=None, ge=1)
+    filters: FactFilter | None = None
 
 
 class ContextResponse(Model):
@@ -84,6 +86,7 @@ class ReadService:
                 model=self._rt.embedder.model_id,
                 vector=vector,
                 index_dimensions=self._rt.vector_indexes.dimensions_for(self._rt.embedder.model_id),
+                filters=request.filters,
                 settings=self._rt.settings.retrieval,
                 reference_time=time.as_of or time.known_at or datetime.now(UTC),
             )
@@ -115,6 +118,7 @@ class ReadService:
                 model=self._rt.embedder.model_id,
                 vector=vector,
                 index_dimensions=self._rt.vector_indexes.dimensions_for(self._rt.embedder.model_id),
+                filters=request.filters,
                 settings=retrieval,
                 reference_time=reference,
             )

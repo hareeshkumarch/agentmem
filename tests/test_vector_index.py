@@ -83,9 +83,18 @@ def test_indexed_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime
     for query in ["green tea", "chess on weekends", "Person 3 accordion", "blue car"]:
         vector = runtime.embedder.embed([query])[0]
         with runtime.db.snapshot() as conn:
-            exact = _vector_ranked(conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 20)
+            exact = _vector_ranked(
+                conn, visible, fact_store.fact_clause(TimeFilter()), runtime.embedder.model_id, vector, 20
+            )
             indexed = _indexed_vector_ranked(
-                conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 20, dims, settings
+                conn,
+                visible,
+                fact_store.fact_clause(TimeFilter()),
+                runtime.embedder.model_id,
+                vector,
+                20,
+                dims,
+                settings,
             )
             distances = {
                 row["fact_id"]: row["distance"]
@@ -117,7 +126,9 @@ def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime:
     vector = runtime.embedder.embed(["green tea"])[0]
     with runtime.db.snapshot() as conn:
         assert (
-            _indexed_vector_ranked(conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 3, dims, tight)
+            _indexed_vector_ranked(
+                conn, visible, fact_store.fact_clause(TimeFilter()), runtime.embedder.model_id, vector, 3, dims, tight
+            )
             is None
         )
         hits = search_facts(
@@ -139,7 +150,14 @@ def test_wrong_dimensions_skip_the_index(runtime: Runtime, project: Project):
     visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
     with runtime.db.snapshot() as conn:
         result = _indexed_vector_ranked(
-            conn, visible, TimeFilter(), runtime.embedder.model_id, [0.1, 0.2], 5, 3, runtime.settings.retrieval
+            conn,
+            visible,
+            fact_store.fact_clause(TimeFilter()),
+            runtime.embedder.model_id,
+            [0.1, 0.2],
+            5,
+            3,
+            runtime.settings.retrieval,
         )
     assert result is None
 

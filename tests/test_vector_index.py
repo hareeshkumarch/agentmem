@@ -66,6 +66,7 @@ def test_vector_query_matches_the_index_expression(runtime: Runtime, project: Pr
     visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
     with runtime.db.snapshot() as conn:
         conn.execute("SET LOCAL enable_seqscan = off")
+        conn.execute("SET LOCAL enable_sort = off")
         plan = conn.execute(
             b"EXPLAIN " + nearest_sql(spec.model, spec.dimensions, where).as_bytes(conn),
             [list(vector), list(vector), 40, visible, *params, 10],

@@ -12,6 +12,7 @@ from agentmem_server.services.erase import EraseService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.inspect import InspectService
 from agentmem_server.services.jobs import JobService
+from agentmem_server.services.policy import PolicyService
 from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
@@ -31,6 +32,7 @@ class Services:
         self.entities = EntityService(runtime)
         self.jobs = JobService(runtime)
         self.changes = ChangeService(runtime)
+        self.policy = PolicyService(runtime)
 
 
 def get_services(request: Request) -> Services:

@@ -158,6 +158,14 @@ class AsyncMemory:
         result: models.WriteResult = await self.send(calls.publish(self._scope, fact_id, to))
         return result
 
+    async def policy(self) -> models.Policy:
+        result: models.Policy = await self.send(calls.policy())
+        return result
+
+    async def set_policy(self, **policy: Any) -> models.Policy:
+        result: models.Policy = await self.send(calls.set_policy(policy))
+        return result
+
     async def memory_version(self) -> str:
         result: models.Version = await self.send(calls.memory_version())
         return result.memory_version

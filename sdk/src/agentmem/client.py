@@ -151,6 +151,14 @@ class _Operations(ABC):
         result: models.WriteResult = self._execute(calls.publish(self._scope, fact_id, to))
         return result
 
+    def policy(self) -> models.Policy:
+        result: models.Policy = self._execute(calls.policy())
+        return result
+
+    def set_policy(self, **policy: Any) -> models.Policy:
+        result: models.Policy = self._execute(calls.set_policy(policy))
+        return result
+
     def memory_version(self) -> str:
         result: models.Version = self._execute(calls.memory_version())
         return result.memory_version

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.domain.inputs import PredicateInput, PredicatePatch
 from agentmem_server.domain.models import Model, PredicateView, ScopeRef
+from agentmem_server.domain.policy import AdmissionPolicy, PolicyView
 from agentmem_server.services.entities import MergeResult, SplitResult
 from agentmem_server.services.erase import ErasePreview, EraseReport, EraseRequest
 from agentmem_server.services.expiry import sweep_expired
@@ -145,3 +147,22 @@ def split_merge(
     return run_once(
         services, ctx, response, SplitResult, lambda ctx: services.entities.split(project, operation_id, ctx)
     )
+
+
+@router.get("/policy", response_model=PolicyView)
+def policy(services: ServicesDep, project: ProjectDep) -> PolicyView:
+    return services.policy.current(project)
+
+
+@router.put("/policy", response_model=PolicyView)
+def save_policy(
+    body: AdmissionPolicy, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
+) -> PolicyView:
+    return run_once(services, ctx, response, PolicyView, lambda ctx: services.policy.save(project, body, ctx))
+
+
+@router.get("/policy/versions", response_model=list[PolicyView])
+def policy_history(
+    services: ServicesDep, project: ProjectDep, limit: Annotated[int, Query(ge=1, le=200)] = 50
+) -> list[PolicyView]:
+    return services.policy.versions(project, limit)

@@ -16,6 +16,10 @@ class ValidationFailedError(AgentMemError):
     code = "validation_failed"
 
 
+class PolicyRejectedError(ValidationFailedError):
+    code = "policy_rejected"
+
+
 class ConflictError(AgentMemError):
     status_code = 409
     code = "conflict"

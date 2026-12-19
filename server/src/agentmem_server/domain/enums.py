@@ -97,6 +97,7 @@ class OperationKind(StrEnum):
     ENTITY_SPLIT = "entity_split"
     PREDICATE = "predicate"
     PUBLISH = "publish"
+    POLICY = "policy"
 
 
 class EraseTargetKind(StrEnum):

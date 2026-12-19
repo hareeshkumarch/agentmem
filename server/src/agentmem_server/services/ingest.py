@@ -18,6 +18,7 @@ from agentmem_server.domain.enums import (
 from agentmem_server.domain.errors import (
     ConflictError,
     ErasedContentError,
+    PolicyRejectedError,
     ProviderNotConfiguredError,
     ValidationFailedError,
 )
@@ -35,6 +36,7 @@ from agentmem_server.resolver.rules import ObjectKey
 from agentmem_server.retrieval.search import search_facts
 from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
 from agentmem_server.services.fencing import check_claim, check_episode
+from agentmem_server.services.policy import PolicyService
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
@@ -50,6 +52,7 @@ class _Prepared:
     predicate_name: str
     valid_from: datetime | None
     precision: TimePrecision
+    allow_new_predicates: bool
 
 
 def parse_valid_from(raw: str | None, precision: TimePrecision) -> tuple[datetime | None, TimePrecision, str | None]:
@@ -174,25 +177,28 @@ class IngestService:
         claims: Sequence[ExtractedClaim],
         extractor_version: str,
     ) -> WriteResult:
-        min_confidence = self._rt.settings.extraction.min_confidence
+        policies = PolicyService(self._rt)
+        policy = policies.current(project)
+        limit = policy.policy.max_claims_per_episode
         skipped: list[str] = []
         prepared: list[_Prepared] = []
         for index, claim in enumerate(claims):
-            if claim.origin is ClaimOrigin.INFERRED and not self._rt.settings.extraction.store_inferred:
-                skipped.append(f"claim {index}: inferred claims are not stored (store_inferred is off)")
-                continue
-            if claim.confidence < min_confidence:
-                skipped.append(f"claim {index}: confidence {claim.confidence:.2f} is below {min_confidence:.2f}")
+            if limit is not None and len(prepared) >= limit:
+                skipped.append(f"claim {index}: the project policy keeps at most {limit} claims per episode")
                 continue
             try:
                 name = predicate_store.predicate_name(claim.predicate)
             except ValidationFailedError as exc:
                 skipped.append(f"claim {index}: {exc}")
                 continue
+            reason = policies.reason(policy, name, claim.confidence, claim.origin, extracted=True)
+            if reason is not None:
+                skipped.append(f"claim {index}: {reason}")
+                continue
             valid_from, precision, note = parse_valid_from(claim.valid_from, claim.valid_from_precision)
             if note is not None:
                 skipped.append(f"claim {index}: {note}")
-            prepared.append(_Prepared(claim, name, valid_from, precision))
+            prepared.append(_Prepared(claim, name, valid_from, precision, policy.policy.allow_new_predicates))
         texts: list[str] = []
         for item in prepared:
             texts.extend(
@@ -241,6 +247,7 @@ class IngestService:
                 payload={
                     "episode_id": str(episode.id),
                     "claims": len(claims),
+                    "policy_version": policy.version,
                     "extractor": extractor_version,
                 },
             )
@@ -402,6 +409,10 @@ class IngestService:
         )
         if nearest is not None:
             return nearest
+        if not item.allow_new_predicates:
+            raise PolicyRejectedError(
+                f"predicate {item.predicate_name!r} is new and the project policy does not allow new predicates"
+            )
         mode = self._rt.settings.extraction.new_predicate_cardinality
         cardinality = item.claim.cardinality if mode == "model" else Cardinality(mode)
         view = predicate_store.register_predicate(

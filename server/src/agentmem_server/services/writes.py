@@ -29,6 +29,7 @@ from agentmem_server.domain.inputs import (
     RetractionInput,
 )
 from agentmem_server.domain.models import EntityRef, Model, PredicateView, ScopeRef, WriteResult
+from agentmem_server.domain.policy import PolicyView
 from agentmem_server.domain.values import (
     coerce_value,
     display_value,
@@ -37,6 +38,7 @@ from agentmem_server.domain.values import (
 )
 from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
 from agentmem_server.services.fencing import check_claim
+from agentmem_server.services.policy import PolicyService
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
@@ -80,6 +82,7 @@ class BatchResult(Model):
 class WriteService:
     def __init__(self, runtime: Runtime) -> None:
         self._rt = runtime
+        self._policies = PolicyService(runtime)
 
     def register_predicate(self, project: Project, data: PredicateInput, ctx: WriteContext) -> PredicateView:
         name = predicate_store.predicate_name(data.name)
@@ -150,8 +153,9 @@ class WriteService:
             )
             return ctx.finish(conn, view)
 
-    def _prepare(self, project: Project, scope: ScopeRef, data: FactInput) -> _Prepared:
+    def _prepare(self, project: Project, scope: ScopeRef, data: FactInput, policy: PolicyView) -> _Prepared:
         name = predicate_store.predicate_name(data.predicate)
+        self._policies.enforce(policy, name, data.confidence, data.origin)
         names = self._lookup_names(project, scope, data)
         draft = data.statement or _default_statement(
             names.subject, name, _input_display(data, names), negate=data.negate
@@ -162,7 +166,7 @@ class WriteService:
         return _Prepared(data=data, name=name, names=names, draft=draft, texts=texts)
 
     def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
-        prepared = self._prepare(project, scope, data)
+        prepared = self._prepare(project, scope, data, self._policies.current(project))
         vectors = self._rt.embed_many(prepared.texts)
         with self._rt.db.transaction() as conn:
             return ctx.finish(conn, self._remember_in(conn, project, scope, prepared, vectors, ctx))
@@ -175,7 +179,20 @@ class WriteService:
             raise ValidationFailedError("a batch needs at least one fact")
         if len(items) > limit:
             raise ValidationFailedError(f"a batch can hold at most {limit} facts")
-        prepared = [self._prepare(project, scope, item) for item in items]
+        policy = self._policies.current(project)
+        prepared: list[_Prepared] = []
+        failures: dict[int, AgentMemError] = {}
+        for index, item in enumerate(items):
+            try:
+                prepared.append(self._prepare(project, scope, item, policy))
+            except AgentMemError as exc:
+                if atomic:
+                    message = f"fact {index} failed, so nothing in the batch was written: {exc}"
+                    raise type(exc)(message) from exc
+                failures[index] = exc
+                prepared.append(
+                    _Prepared(data=item, name="", names=_Names(subject="", object_entity=None), draft="", texts=[])
+                )
         vectors = self._rt.embed_many(text for item in prepared for text in item.texts)
         order = sorted(
             range(len(prepared)), key=lambda index: (prepared[index].names.subject.casefold(), prepared[index].name)
@@ -184,6 +201,10 @@ class WriteService:
         try:
             with self._rt.db.transaction() as conn:
                 for index in order:
+                    if index in failures:
+                        failed = failures[index]
+                        outcomes[index] = BatchItem(index=index, ok=False, error_code=failed.code, error=str(failed))
+                        continue
                     if atomic:
                         try:
                             result = self._remember_in(conn, project, scope, prepared[index], vectors, ctx)

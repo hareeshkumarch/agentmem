@@ -317,3 +317,10 @@ class RunSummary(_Model):
     max_step: int | None
     reads: int
     operations: int
+
+
+class Policy(_Model):
+    version: int
+    policy: dict[str, Any]
+    actor: str | None
+    created_at: datetime | None

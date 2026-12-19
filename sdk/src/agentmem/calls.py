@@ -138,6 +138,14 @@ def publish(scope: Scope, fact_id: UUID, to: str) -> Call:
     return Call("POST", f"/v1/facts/{fact_id}/publish", models.WriteResult, json={"scope": scope.body(), "to": to})
 
 
+def policy() -> Call:
+    return Call("GET", "/v1/policy", models.Policy)
+
+
+def set_policy(body: Mapping[str, Any]) -> Call:
+    return Call("PUT", "/v1/policy", models.Policy, json=dict(body))
+
+
 def memory_version() -> Call:
     return Call("GET", "/v1/version", models.Version)
 

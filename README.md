@@ -34,11 +34,11 @@ from agentmem import Memory
 mem = Memory("http://localhost:8000", api_key=KEY, user="hareesh", agent="support-bot")
 
 with mem.run("run-1") as run:
-    run.remember("I moved from Pune to Hyderabad on 2 December")      # step 1: extract and resolve
+    run.remember("I moved from Pune to Hyderabad on 2 December")  # step 1: extract and resolve
     print(run.context("Where does the user live?", token_budget=800).text)  # step 2: logged read
 
 mem.search("where does the user live", as_of=datetime(2026, 11, 1, tzinfo=UTC))  # past answer
-mem.forget(entity="12 Baker Street", reason="user asked")                       # erase with report
+mem.forget(entity="12 Baker Street", reason="user asked")  # erase with report
 ```
 
 Facts can also be written directly, skipping extraction:

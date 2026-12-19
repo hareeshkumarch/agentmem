@@ -12,6 +12,7 @@ from agentmem_server.db.migrate import migrate
 from agentmem_server.db.pool import Database, connect
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.tokens import build_counter
+from agentmem_server.services.indexing import build_vector_index
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.keys import issue_key
 from agentmem_server.store.scopes import Project, ensure_project
@@ -56,13 +57,15 @@ def runtime(database_url: str) -> Iterator[Runtime]:
     settings = make_settings(database_url)
     db = Database(settings)
     db.open()
-    yield Runtime(
+    shared = Runtime(
         db=db,
         settings=settings,
         embedder=build_embedder(settings.embedding),
         extractor=None,
         counter=build_counter(settings.retrieval.token_counter),
     )
+    build_vector_index(shared)
+    yield shared
     db.close()
 
 

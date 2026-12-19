@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from uuid import UUID
 
 from pydantic import Field
 
@@ -58,14 +59,19 @@ class ReadService:
         settings = self._rt.settings.retrieval
         return min(requested or settings.default_k, settings.max_k)
 
-    def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
-        time = _normalized(request.time)
-        vector = self._rt.embedder.embed([request.query])[0]
-        with self._rt.db.snapshot() as conn:
+    def _prepare(self, project: Project, scope: ScopeRef, ctx: WriteContext) -> tuple[UUID, list[UUID]]:
+        with self._rt.db.transaction() as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             visible = visible_scope_ids(conn, scope_id)
             if self._rt.settings.retrieval.expire_on_read:
                 sweep_expired(conn, project.id, visible, ctx)
+        return scope_id, list(visible)
+
+    def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
+        time = _normalized(request.time)
+        vector = self._rt.embedder.embed([request.query])[0]
+        scope_id, visible = self._prepare(project, scope, ctx)
+        with self._rt.db.snapshot() as conn:
             hits = search_facts(
                 conn,
                 visible=visible,
@@ -74,6 +80,7 @@ class ReadService:
                 k=self._k(request.k),
                 model=self._rt.embedder.model_id,
                 vector=vector,
+                index_dimensions=self._rt.vector_indexes.dimensions_for(self._rt.embedder.model_id),
                 settings=self._rt.settings.retrieval,
                 reference_time=time.as_of or time.known_at or datetime.now(UTC),
             )
@@ -94,11 +101,8 @@ class ReadService:
         vector = self._rt.embedder.embed([request.query])[0]
         retrieval = self._rt.settings.retrieval
         reference = time.as_of or time.known_at or datetime.now(UTC)
+        scope_id, visible = self._prepare(project, scope, ctx)
         with self._rt.db.snapshot() as conn:
-            scope_id = resolve_scope(conn, project, scope, create=True)
-            visible = visible_scope_ids(conn, scope_id)
-            if retrieval.expire_on_read:
-                sweep_expired(conn, project.id, visible, ctx)
             hits = search_facts(
                 conn,
                 visible=visible,
@@ -107,6 +111,7 @@ class ReadService:
                 k=self._k(request.k or retrieval.max_k),
                 model=self._rt.embedder.model_id,
                 vector=vector,
+                index_dimensions=self._rt.vector_indexes.dimensions_for(self._rt.embedder.model_id),
                 settings=retrieval,
                 reference_time=reference,
             )

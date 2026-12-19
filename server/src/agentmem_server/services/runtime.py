@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from agentmem_server.config import Settings
 from agentmem_server.db.pool import Database
@@ -10,6 +10,7 @@ from agentmem_server.embeddings.base import Embedder
 from agentmem_server.extraction.base import Extractor
 from agentmem_server.retrieval.tokens import TokenCounter
 from agentmem_server.store.entities import EntityThresholds
+from agentmem_server.store.vector_index import VectorIndexes
 
 
 @dataclass
@@ -19,6 +20,7 @@ class Runtime:
     embedder: Embedder
     extractor: Extractor | None
     counter: TokenCounter
+    vector_indexes: VectorIndexes = field(default_factory=VectorIndexes)
 
     @property
     def entity_thresholds(self) -> EntityThresholds:

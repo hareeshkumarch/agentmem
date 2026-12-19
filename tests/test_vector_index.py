@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from agentmem_server.config import RetrievalSettings
+from agentmem_server.db.pool import connect
+from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.retrieval.search import _indexed_vector_ranked, _vector_ranked, nearest_sql, search_facts
+from agentmem_server.services.indexing import build_vector_index, index_spec
+from agentmem_server.services.runtime import Runtime
+from agentmem_server.store import facts as fact_store
+from agentmem_server.store.scopes import Project, ensure_project, resolve_scope, visible_scope_ids
+from agentmem_server.store.vector_index import ensure_index, index_state
+
+from .helpers import remember
+
+TOPICS = [
+    "lives in Hyderabad",
+    "works at Express Analytics",
+    "prefers green tea",
+    "plays chess on weekends",
+    "is learning the accordion",
+    "drives a blue hatchback",
+    "studied machine learning",
+    "reads science fiction",
+]
+
+
+def visible_for(runtime: Runtime, project: Project, scope: ScopeRef) -> list[uuid.UUID]:
+    with runtime.db.transaction() as conn:
+        return list(visible_scope_ids(conn, resolve_scope(conn, project, scope, create=True)))
+
+
+def seed(runtime: Runtime, project: Project, people: int) -> None:
+    for person in range(people):
+        for index, topic in enumerate(TOPICS):
+            remember(
+                runtime,
+                project,
+                f"note_{index}",
+                value=f"{topic} ({person})",
+                subject=f"Person {person}",
+                cardinality="many",
+            )
+
+
+def test_index_is_built_once_and_reported_ready(runtime: Runtime):
+    spec = index_spec(runtime)
+    conn = connect(runtime.settings.database_url, vectors=False)
+    try:
+        conn.autocommit = True
+        assert index_state(conn, spec.name) == "valid"
+        assert ensure_index(conn, spec) is False
+    finally:
+        conn.close()
+    assert runtime.vector_indexes.status == "ready"
+    assert runtime.vector_indexes.dimensions_for(runtime.embedder.model_id) == spec.dimensions
+
+
+def test_vector_query_matches_the_index_expression(runtime: Runtime, project: Project):
+    seed(runtime, project, 2)
+    spec = index_spec(runtime)
+    vector = runtime.embedder.embed(["green tea"])[0]
+    where, params = fact_store.time_clause(TimeFilter())
+    visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
+    with runtime.db.snapshot() as conn:
+        conn.execute("SET LOCAL enable_seqscan = off")
+        plan = conn.execute(
+            b"EXPLAIN " + nearest_sql(spec.model, spec.dimensions, where).as_bytes(conn),
+            [list(vector), list(vector), 40, visible, *params, 10],
+        ).fetchall()
+    text = "\n".join(str(next(iter(row.values()))) for row in plan)
+    assert f"Index Scan using {spec.name}" in text
+
+
+def test_indexed_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime, project: Project):
+    seed(runtime, project, 6)
+    visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
+    dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
+    assert dims is not None
+    settings = runtime.settings.retrieval
+    for query in ["green tea", "chess on weekends", "Person 3 accordion", "blue car"]:
+        vector = runtime.embedder.embed([query])[0]
+        with runtime.db.snapshot() as conn:
+            exact = _vector_ranked(conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 20)
+            indexed = _indexed_vector_ranked(
+                conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 20, dims, settings
+            )
+        assert indexed is not None
+        assert len(indexed) == len(exact) == 20
+        assert len(set(indexed) & set(exact)) >= 18
+
+
+def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime: Runtime):
+    with runtime.db.transaction() as conn:
+        crowded = ensure_project(conn, "crowded-" + uuid.uuid4().hex)
+        small = ensure_project(conn, "small-" + uuid.uuid4().hex)
+    for index in range(30):
+        remember(runtime, crowded, "drink", value=f"green tea number {index}", subject="Tea Lover", cardinality="many")
+    for drink in ["black coffee", "orange juice", "mint lemonade"]:
+        remember(runtime, small, "drink", value=drink, subject="Someone", cardinality="many")
+    visible = visible_for(runtime, small, ScopeRef(user="hareesh"))
+    tight = RetrievalSettings(token_counter="utf8-bytes", candidate_pool=3, vector_overfetch=1, hnsw_max_ef_search=10)
+    dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
+    assert dims is not None
+    vector = runtime.embedder.embed(["green tea"])[0]
+    with runtime.db.snapshot() as conn:
+        assert (
+            _indexed_vector_ranked(conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 3, dims, tight)
+            is None
+        )
+        hits = search_facts(
+            conn,
+            visible=visible,
+            query="green tea",
+            time=TimeFilter(),
+            k=3,
+            model=runtime.embedder.model_id,
+            vector=vector,
+            settings=tight,
+            reference_time=datetime.now(UTC),
+            index_dimensions=dims,
+        )
+    assert sorted(hit.fact.object.display for hit in hits) == ["black coffee", "mint lemonade", "orange juice"]
+
+
+def test_wrong_dimensions_skip_the_index(runtime: Runtime, project: Project):
+    visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
+    with runtime.db.snapshot() as conn:
+        result = _indexed_vector_ranked(
+            conn, visible, TimeFilter(), runtime.embedder.model_id, [0.1, 0.2], 5, 3, runtime.settings.retrieval
+        )
+    assert result is None
+
+
+def test_invalid_index_is_dropped_and_rebuilt(runtime: Runtime):
+    spec = index_spec(runtime)
+    conn = connect(runtime.settings.database_url, vectors=False)
+    try:
+        conn.autocommit = True
+        conn.execute(
+            "UPDATE pg_index SET indisvalid = false WHERE indexrelid = (SELECT oid FROM pg_class WHERE relname = %s)",
+            (spec.name,),
+        )
+        assert index_state(conn, spec.name) == "invalid"
+        assert ensure_index(conn, spec) is True
+        assert index_state(conn, spec.name) == "valid"
+    finally:
+        conn.close()
+
+
+def test_index_can_be_turned_off(runtime: Runtime):
+    off = Runtime(
+        db=runtime.db,
+        settings=runtime.settings.model_copy(
+            update={"retrieval": runtime.settings.retrieval.model_copy(update={"vector_index": "none"})}
+        ),
+        embedder=runtime.embedder,
+        extractor=None,
+        counter=runtime.counter,
+    )
+    assert build_vector_index(off) is None
+    assert off.vector_indexes.status == "off"
+    assert off.vector_indexes.dimensions_for(off.embedder.model_id) is None

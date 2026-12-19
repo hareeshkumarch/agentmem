@@ -5,6 +5,8 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from psycopg import sql
+
 from agentmem_server.config import RetrievalSettings
 from agentmem_server.db.pool import Connection
 from agentmem_server.domain.models import FactView, Model, TimeFilter
@@ -48,6 +50,51 @@ def _vector_ranked(
         [model, list(visible), *params, list(vector), limit],
     ).fetchall()
     return [row["id"] for row in rows]
+
+
+def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
+    return sql.SQL(
+        "WITH nearest AS ("
+        " SELECT fe.fact_id, fe.embedding::vector({dims}) <=> %s::vector({dims}) AS distance"
+        " FROM fact_embeddings fe WHERE fe.model = {model}"
+        " ORDER BY fe.embedding::vector({dims}) <=> %s::vector({dims}) LIMIT %s"
+        "), hits AS ("
+        " SELECT f.id, n.distance FROM nearest n JOIN facts f ON f.id = n.fact_id"
+        " WHERE f.scope_id = ANY(%s) AND {where} ORDER BY n.distance, f.id LIMIT %s"
+        ") SELECT (SELECT count(*) FROM nearest) AS fetched,"
+        " coalesce((SELECT array_agg(id ORDER BY distance, id) FROM hits), '{{}}'::uuid[]) AS ids"
+    ).format(dims=sql.Literal(dimensions), model=sql.Literal(model), where=sql.SQL(where))
+
+
+def _indexed_vector_ranked(
+    conn: Connection,
+    visible: Sequence[UUID],
+    time: TimeFilter,
+    model: str,
+    vector: Sequence[float],
+    limit: int,
+    dimensions: int,
+    settings: RetrievalSettings,
+) -> list[UUID] | None:
+    if len(vector) != dimensions:
+        return None
+    where, params = fact_store.time_clause(time)
+    fetch = limit * settings.vector_overfetch
+    while True:
+        window = min(fetch, settings.hnsw_max_ef_search)
+        conn.execute(sql.SQL("SET LOCAL hnsw.ef_search = {}").format(sql.Literal(window)))
+        row = conn.execute(
+            nearest_sql(model, dimensions, where),
+            [list(vector), list(vector), window, list(visible), *params, limit],
+        ).fetchone()
+        if row is None:
+            return None
+        ids: list[UUID] = list(row["ids"])
+        if len(ids) >= limit or row["fetched"] < window:
+            return ids
+        if window >= settings.hnsw_max_ef_search:
+            return None
+        fetch = window * settings.vector_overfetch_growth
 
 
 def _text_ranked(
@@ -105,11 +152,17 @@ def search_facts(
     vector: Sequence[float],
     settings: RetrievalSettings,
     reference_time: datetime,
+    index_dimensions: int | None = None,
 ) -> list[SearchHit]:
     pool = max(settings.candidate_pool, k)
     entity_ids = entities_named_in(conn, visible, query, settings.entity_match_threshold)
+    vector_ids = (
+        _indexed_vector_ranked(conn, visible, time, model, vector, pool, index_dimensions, settings)
+        if index_dimensions is not None
+        else None
+    )
     ranked = {
-        "vector": _vector_ranked(conn, visible, time, model, vector, pool),
+        "vector": vector_ids if vector_ids is not None else _vector_ranked(conn, visible, time, model, vector, pool),
         "text": _text_ranked(conn, visible, time, query_terms(query), pool),
         "fuzzy": _fuzzy_ranked(conn, visible, time, query, settings.fuzzy_threshold, pool),
         "entity": _entity_ranked(conn, visible, time, entity_ids, query, pool),

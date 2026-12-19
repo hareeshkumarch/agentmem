@@ -24,7 +24,10 @@ def test_requests_need_a_valid_key(client: TestClient):
 
 
 def test_health(client: TestClient):
-    assert client.get("/health").json() == {"status": "ok"}
+    body = client.get("/health").json()
+    assert body["status"] == "ok"
+    assert body["vector_index"] in {"building", "ready"}
+    assert body["vector_index_error"] is None
 
 
 def test_plan_demo_flow_through_sdk(memory: Memory, extractor: ScriptedExtractor):

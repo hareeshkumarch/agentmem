@@ -75,6 +75,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_EXTRACTION_MODEL` | `claude-opus-5-5` | Anthropic requests use structured outputs and server-side refusal fallbacks (`AGENTMEM_EXTRACTION_SERVER_FALLBACKS=false` turns them off) |
 | `AGENTMEM_RETRIEVAL_TOKEN_COUNTER` | `tiktoken:o200k_base` | or `utf8-bytes`, a strict upper bound that needs no download |
 | `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
+| `AGENTMEM_RETRIEVAL_VECTOR_INDEX` | `hnsw` | Builds an HNSW index per embedding model in the background at startup (or run `agentmem-server index`); `/health` reports its state. Searches over-fetch from the index and fall back to an exact scan when filters leave too few results. `none` keeps exact scans only |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
 
 ## Development

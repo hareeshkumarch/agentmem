@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -16,6 +17,7 @@ from agentmem_server.domain.errors import AgentMemError
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.extraction.factory import build_extractor
 from agentmem_server.retrieval.tokens import build_counter
+from agentmem_server.services.indexing import build_vector_index
 from agentmem_server.services.runtime import Runtime
 
 logger = logging.getLogger("agentmem")
@@ -31,6 +33,13 @@ def build_runtime(settings: Settings) -> Runtime:
     )
 
 
+def _build_index_in_background(runtime: Runtime) -> None:
+    try:
+        build_vector_index(runtime)
+    except Exception:
+        logger.warning("continuing without the vector index; status is reported on /health")
+
+
 def create_app(runtime: Runtime | None = None) -> FastAPI:
     active = runtime or build_runtime(get_settings())
 
@@ -38,6 +47,10 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         active.db.open()
         app.state.services = Services(active)
+        if active.settings.retrieval.vector_index != "none" and active.vector_indexes.status != "ready":
+            threading.Thread(
+                target=_build_index_in_background, args=(active,), name="agentmem-vector-index", daemon=True
+            ).start()
         try:
             yield
         finally:
@@ -59,11 +72,15 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": str(exc)}})
 
     @app.get("/health")
-    def health() -> dict[str, str]:
+    def health() -> dict[str, str | None]:
         with active.db.connection() as conn:
             conn.execute("SELECT 1")
             conn.rollback()
-        return {"status": "ok"}
+        return {
+            "status": "ok",
+            "vector_index": active.vector_indexes.status,
+            "vector_index_error": active.vector_indexes.error,
+        }
 
     app.include_router(memory.router)
     app.include_router(inspect.router)

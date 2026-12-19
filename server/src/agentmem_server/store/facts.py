@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from psycopg.types.json import Jsonb
 
-from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.enums import (
     Cardinality,
     ClaimOrigin,
@@ -246,7 +246,7 @@ def add_embedding(conn: Connection, fact_id: UUID, model: str, vector: Sequence[
     conn.execute(
         "INSERT INTO fact_embeddings (fact_id, model, embedding) VALUES (%s, %s, %s::vector) "
         "ON CONFLICT (fact_id, model) DO UPDATE SET embedding = EXCLUDED.embedding",
-        (fact_id, model, list(vector)),
+        (fact_id, model, vector_param(vector)),
     )
 
 

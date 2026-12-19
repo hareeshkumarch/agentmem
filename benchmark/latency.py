@@ -147,6 +147,28 @@ def queries(rng: random.Random, people: int, count: int) -> list[str]:
     return [templates[rng.randrange(len(templates))]() for _ in range(count)]
 
 
+def measure_reads(reads: ReadService, project: Project, scope: ScopeRef, texts: list[str]) -> tuple[Timing, Timing]:
+    search = Timing(
+        "search",
+        [
+            timed(lambda text=text: reads.search(project, scope, SearchRequest(query=text, k=10), WriteContext()))
+            for text in texts
+        ],
+    )
+    context = Timing(
+        "context",
+        [
+            timed(
+                lambda text=text: reads.context(
+                    project, scope, ContextRequest(query=text, token_budget=2000, k=20), WriteContext()
+                )
+            )
+            for text in texts
+        ],
+    )
+    return search, context
+
+
 def environment(url: str) -> dict[str, object]:
     with psycopg.connect(url) as conn:
         version = conn.execute("SHOW server_version").fetchone()
@@ -170,7 +192,9 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "database_url": url,
             "pool_max_size": args.workers + 4,
             "embedding": EmbeddingSettings(provider=args.embedder),
-            "retrieval": RetrievalSettings(token_counter="utf8-bytes", vector_index=args.vector_index),
+            "retrieval": RetrievalSettings(
+                token_counter="utf8-bytes", vector_index=args.vector_index, vector_index_min_rows=0
+            ),
         }
     )
     db = Database(settings)
@@ -194,28 +218,23 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         with db.connection() as conn:
             conn.execute("ANALYZE")
             conn.commit()
-        reads = ReadService(runtime)
         rng = random.Random(args.seed)
         scope = ScopeRef(user="user-0")
         texts = queries(rng, people, args.queries)
-        search = Timing(
-            "search",
-            [
-                timed(lambda text=text: reads.search(project, scope, SearchRequest(query=text, k=10), WriteContext()))
-                for text in texts
-            ],
+        reads = ReadService(runtime)
+        exact = ReadService(
+            Runtime(
+                db=db,
+                settings=settings.model_copy(
+                    update={"retrieval": settings.retrieval.model_copy(update={"vector_index": "none"})}
+                ),
+                embedder=runtime.embedder,
+                extractor=None,
+                counter=runtime.counter,
+            )
         )
-        context = Timing(
-            "context",
-            [
-                timed(
-                    lambda text=text: reads.context(
-                        project, scope, ContextRequest(query=text, token_budget=2000, k=20), WriteContext()
-                    )
-                )
-                for text in texts
-            ],
-        )
+        search, context = measure_reads(reads, project, scope, texts)
+        search_exact, context_exact = measure_reads(exact, project, scope, texts)
         with db.connection() as conn:
             stored = conn.execute("SELECT count(*) AS n FROM facts").fetchone()
             visible = conn.execute(
@@ -236,6 +255,8 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "remember": writes.summary(),
             "search": search.summary(),
             "context": context.summary(),
+            "search_exact_vectors": search_exact.summary(),
+            "context_exact_vectors": context_exact.summary(),
             "environment": environment(url),
         }
     finally:

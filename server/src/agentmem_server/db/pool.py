@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from typing import Any
 
+import numpy as np
 import psycopg
+from numpy.typing import NDArray
 from pgvector.psycopg import register_vector
 from psycopg import sql
 from psycopg.rows import DictRow, dict_row
@@ -13,6 +15,10 @@ from psycopg_pool import ConnectionPool
 from agentmem_server.config import Settings
 
 Connection = psycopg.Connection[DictRow]
+
+
+def vector_param(values: Sequence[float]) -> NDArray[np.float32]:
+    return np.asarray(values, dtype=np.float32)
 
 
 def _configure(statement_timeout_ms: int) -> Any:

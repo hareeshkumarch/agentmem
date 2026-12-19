@@ -82,6 +82,7 @@ class RetrievalSettings(BaseSettings):
     hnsw_m: int = Field(default=16, ge=2, le=100)
     hnsw_ef_construction: int = Field(default=64, ge=8, le=1000)
     vector_overfetch: int = Field(default=4, ge=1, le=100)
+    vector_index_min_rows: int = Field(default=20_000, ge=0)
     vector_overfetch_growth: int = Field(default=2, ge=2, le=10)
     hnsw_max_ef_search: int = Field(default=1000, ge=10, le=1000)
 

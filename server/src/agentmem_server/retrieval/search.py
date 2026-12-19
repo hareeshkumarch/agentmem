@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
@@ -8,7 +9,7 @@ from uuid import UUID
 from psycopg import sql
 
 from agentmem_server.config import RetrievalSettings
-from agentmem_server.db.pool import Connection
+from agentmem_server.db.pool import Connection, vector_param
 from agentmem_server.domain.models import FactView, Model, TimeFilter
 from agentmem_server.retrieval.fusion import recency_factor, reciprocal_rank_fusion
 from agentmem_server.store import facts as fact_store
@@ -47,9 +48,16 @@ def _vector_ranked(
     rows = conn.execute(
         "SELECT f.id FROM facts f JOIN fact_embeddings fe ON fe.fact_id = f.id AND fe.model = %s "
         f"WHERE f.scope_id = ANY(%s) AND {where} ORDER BY fe.embedding <=> %s::vector, f.id LIMIT %s",
-        [model, list(visible), *params, list(vector), limit],
+        [model, list(visible), *params, vector_param(vector), limit],
     ).fetchall()
     return [row["id"] for row in rows]
+
+
+def estimated_embeddings(conn: Connection) -> float:
+    row = conn.execute(
+        "SELECT greatest(reltuples, 0) AS rows FROM pg_class WHERE oid = 'fact_embeddings'::regclass"
+    ).fetchone()
+    return float(row["rows"]) if row is not None else 0.0
 
 
 def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
@@ -85,7 +93,7 @@ def _indexed_vector_ranked(
         conn.execute(sql.SQL("SET LOCAL hnsw.ef_search = {}").format(sql.Literal(window)))
         row = conn.execute(
             nearest_sql(model, dimensions, where),
-            [list(vector), list(vector), window, list(visible), *params, limit],
+            [vector_param(vector), vector_param(vector), window, list(visible), *params, limit],
         ).fetchone()
         if row is None:
             return None
@@ -94,7 +102,8 @@ def _indexed_vector_ranked(
             return ids
         if window >= settings.hnsw_max_ef_search:
             return None
-        fetch = window * settings.vector_overfetch_growth
+        projected = math.ceil(limit * window / len(ids)) if ids else 0
+        fetch = max(window * settings.vector_overfetch_growth, projected)
 
 
 def _text_ranked(
@@ -117,11 +126,12 @@ def _fuzzy_ranked(
     conn: Connection, visible: Sequence[UUID], time: TimeFilter, query: str, threshold: float, limit: int
 ) -> list[UUID]:
     where, params = fact_store.time_clause(time)
+    conn.execute(sql.SQL("SET LOCAL pg_trgm.word_similarity_threshold = {}").format(sql.Literal(threshold)))
     rows = conn.execute(
         "SELECT f.id FROM facts f "
-        f"WHERE f.scope_id = ANY(%s) AND {where} AND word_similarity(%s, f.statement) >= %s "
+        f"WHERE f.scope_id = ANY(%s) AND {where} AND %s <%% f.statement "
         "ORDER BY word_similarity(%s, f.statement) DESC, f.id LIMIT %s",
-        [list(visible), *params, query, threshold, query, limit],
+        [list(visible), *params, query, query, limit],
     ).fetchall()
     return [row["id"] for row in rows]
 
@@ -158,7 +168,7 @@ def search_facts(
     entity_ids = entities_named_in(conn, visible, query, settings.entity_match_threshold)
     vector_ids = (
         _indexed_vector_ranked(conn, visible, time, model, vector, pool, index_dimensions, settings)
-        if index_dimensions is not None
+        if index_dimensions is not None and estimated_embeddings(conn) >= settings.vector_index_min_rows
         else None
     )
     ranked = {

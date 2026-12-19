@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import EntityRef, EntityView
 from agentmem_server.domain.values import normalize_text, number_tokens, stable_lock_key
@@ -106,7 +106,7 @@ def _candidates(
             "alias": alias_norm,
             "visible": list(visible),
             "review_trigram": thresholds.review_trigram,
-            "vector": list(vector),
+            "vector": vector_param(vector),
             "model": model,
             "review_embedding": thresholds.review_embedding,
         },
@@ -189,7 +189,7 @@ def create_entity(
     conn.execute(
         "INSERT INTO entity_embeddings (entity_id, model, embedding) VALUES (%s, %s, %s::vector) "
         "ON CONFLICT (entity_id, model) DO UPDATE SET embedding = EXCLUDED.embedding",
-        (row["id"], model, list(vector)),
+        (row["id"], model, vector_param(vector)),
     )
     return _ref(row)
 

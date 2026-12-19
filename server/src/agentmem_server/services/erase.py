@@ -10,7 +10,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
-from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.enums import EraseTargetKind, OperationKind, ValueType
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.fingerprints import (
@@ -738,7 +738,7 @@ class EraseService:
                     conn,
                     "SELECT count(*) AS n FROM fact_embeddings fe JOIN facts f ON f.id = fe.fact_id "
                     "WHERE f.scope_id = ANY(%s) AND fe.model = %s AND 1 - (fe.embedding <=> %s::vector) >= %s",
-                    (surviving_scopes, model, list(vector), threshold),
+                    (surviving_scopes, model, vector_param(vector), threshold),
                 )
             results.append(
                 ProbeResult(

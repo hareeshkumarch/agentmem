@@ -7,7 +7,7 @@ from uuid import UUID
 
 import psycopg
 
-from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.enums import Cardinality, PredicateOrigin
 from agentmem_server.domain.errors import ConflictError, NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import PredicateView
@@ -80,7 +80,7 @@ def register_predicate(
     conn.execute(
         "INSERT INTO predicate_embeddings (project_id, name, model, embedding) VALUES (%s, %s, %s, %s::vector) "
         "ON CONFLICT (project_id, name, model) DO NOTHING",
-        (project_id, name, model, list(vector)),
+        (project_id, name, model, vector_param(vector)),
     )
     return require_predicate(conn, project_id, name)
 
@@ -141,6 +141,6 @@ def nearest_predicate(
         "JOIN predicates p ON p.project_id = pe.project_id AND p.name = pe.name "
         "WHERE pe.project_id = %s AND pe.model = %s AND 1 - (pe.embedding <=> %s::vector) >= %s "
         "ORDER BY score DESC LIMIT 1",
-        (list(vector), project_id, model, list(vector), threshold),
+        (vector_param(vector), project_id, model, vector_param(vector), threshold),
     ).fetchone()
     return _view(row) if row is not None else None

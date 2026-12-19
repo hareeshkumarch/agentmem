@@ -46,7 +46,7 @@ def make_settings(database_url: str, **overrides: object) -> Settings:
     base: dict[str, object] = {
         "database_url": database_url,
         "embedding": EmbeddingSettings(provider="hashing"),
-        "retrieval": RetrievalSettings(token_counter="utf8-bytes"),
+        "retrieval": RetrievalSettings(token_counter="utf8-bytes", vector_index_min_rows=0),
     }
     base.update(overrides)
     return Settings.model_validate(base)

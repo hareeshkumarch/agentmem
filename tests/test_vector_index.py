@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from agentmem_server.config import RetrievalSettings
-from agentmem_server.db.pool import connect
+from agentmem_server.db.pool import connect, vector_param
 from agentmem_server.domain.models import ScopeRef, TimeFilter
 from agentmem_server.retrieval.search import _indexed_vector_ranked, _vector_ranked, nearest_sql, search_facts
 from agentmem_server.services.indexing import build_vector_index, index_spec
@@ -87,9 +87,19 @@ def test_indexed_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime
             indexed = _indexed_vector_ranked(
                 conn, visible, TimeFilter(), runtime.embedder.model_id, vector, 20, dims, settings
             )
+            distances = {
+                row["fact_id"]: row["distance"]
+                for row in conn.execute(
+                    "SELECT fact_id, embedding <=> %s::vector AS distance FROM fact_embeddings "
+                    "WHERE fact_id = ANY(%s) AND model = %s",
+                    (vector_param(vector), list({*exact, *(indexed or [])}), runtime.embedder.model_id),
+                ).fetchall()
+            }
         assert indexed is not None
         assert len(indexed) == len(exact) == 20
-        assert len(set(indexed) & set(exact)) >= 18
+        boundary = max(distances[fact_id] for fact_id in exact)
+        within = [fact_id for fact_id in indexed if distances[fact_id] <= boundary + 1e-6]
+        assert len(within) >= 18
 
 
 def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime: Runtime):

@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from agentmem_server.api.deps import Services
-from agentmem_server.api.routes import admin, inspect, jobs, memory
+from agentmem_server.api.routes import admin, changes, inspect, jobs, memory
 from agentmem_server.config import Settings, get_settings
 from agentmem_server.db.pool import Database
 from agentmem_server.domain.errors import AgentMemError
@@ -104,4 +104,5 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     app.include_router(inspect.router)
     app.include_router(admin.router)
     app.include_router(jobs.router)
+    app.include_router(changes.router)
     return app

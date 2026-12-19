@@ -10,6 +10,7 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 - **Deletes are real and checked.** Erase removes the fact, every version of it, its embedding, its source text (or redacts the exact span when the source supports other facts), facts derived only from it and orphaned entities, then probes the database and writes a report.
 - **Every read is logged** with its run and step, which powers "what did the agent know at step N".
 - **Slow ingestion can run in the background.** `POST /v1/episodes/async` answers 202 with a job right away. Workers (in the API process, or `agentmem-server worker`) claim jobs with `SKIP LOCKED` leases, call the model with no transaction open, retry transient provider errors with backoff, send exhausted jobs to a dead-letter state, and honour cancellation up to the moment writes are applied. A job that committed before its worker died is never applied twice.
+- **Agents can tell when memory changed.** Every search and context response carries a `memory_version`. `GET /v1/changes?since=<version>` lists the operations after it, page by page, scoped to what the caller can see. The cursor only moves past transactions that have finished, so a slow writer is delivered late rather than skipped (at least once; a change can appear in two adjacent windows).
 - **Retries are safe.** Write endpoints accept an `Idempotency-Key` header. The response is stored in the same transaction as the write, so a retry with the same key and body returns the first result (marked `Idempotent-Replayed: true`) without applying anything again, even when the retries arrive at the same moment. The SDK sends a fresh key per call and retries lost responses and 502/504 a bounded number of times.
 
 ## Layout
@@ -97,5 +98,6 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 - Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
 - Sizing target is one Postgres with about 100,000 facts per project. Writes run synchronously inside the request.
 - Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
+- The change feed waits for the oldest running transaction in the whole Postgres cluster, so a long transaction anywhere on the server delays it.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

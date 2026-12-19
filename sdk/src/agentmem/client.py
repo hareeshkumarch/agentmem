@@ -145,6 +145,14 @@ class _Operations(ABC):
                 raise TimeoutError(f"job {job_id} is still {current.status} after {timeout} seconds")
             time.sleep(poll)
 
+    def memory_version(self) -> str:
+        result: models.Version = self._execute(calls.memory_version())
+        return result.memory_version
+
+    def changes(self, since: str | None = None, *, limit: int = 100) -> models.ChangePage:
+        result: models.ChangePage = self._execute(calls.changes(self._scope, since, limit))
+        return result
+
     def remember_fact(
         self,
         subject: str | None,

@@ -6,6 +6,7 @@ from fastapi import Depends, Header, Query, Request
 
 from agentmem_server.domain.errors import AuthenticationError, ValidationFailedError
 from agentmem_server.domain.models import ScopeRef
+from agentmem_server.services.changes import ChangeService
 from agentmem_server.services.entities import EntityService
 from agentmem_server.services.erase import EraseService
 from agentmem_server.services.ingest import IngestService
@@ -29,6 +30,7 @@ class Services:
         self.inspect = InspectService(runtime)
         self.entities = EntityService(runtime)
         self.jobs = JobService(runtime)
+        self.changes = ChangeService(runtime)
 
 
 def get_services(request: Request) -> Services:

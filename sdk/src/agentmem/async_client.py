@@ -146,6 +146,14 @@ class AsyncMemory:
                 raise TimeoutError(f"job {job_id} is still {current.status} after {timeout} seconds")
             await asyncio.sleep(poll)
 
+    async def memory_version(self) -> str:
+        result: models.Version = await self.send(calls.memory_version())
+        return result.memory_version
+
+    async def changes(self, since: str | None = None, *, limit: int = 100) -> models.ChangePage:
+        result: models.ChangePage = await self.send(calls.changes(self._scope, since, limit))
+        return result
+
     async def remember_fact(
         self,
         subject: str | None,

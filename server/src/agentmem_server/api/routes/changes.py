@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+
+from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.domain.models import Model
+from agentmem_server.store.changes import ChangePage
+
+router = APIRouter(prefix="/v1")
+
+
+class VersionView(Model):
+    memory_version: str
+
+
+@router.get("/version", response_model=VersionView)
+def version(services: ServicesDep, project: ProjectDep) -> VersionView:
+    return VersionView(memory_version=services.changes.version())
+
+
+@router.get("/changes", response_model=ChangePage)
+def changes(
+    services: ServicesDep,
+    project: ProjectDep,
+    scope: ScopeQueryDep,
+    since: Annotated[str | None, Query(max_length=60)] = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+) -> ChangePage:
+    scoped = scope if any((scope.user, scope.agent, scope.session)) else None
+    return services.changes.since(project, scoped, since, limit)

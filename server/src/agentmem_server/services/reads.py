@@ -12,6 +12,7 @@ from agentmem_server.retrieval.search import SearchHit, predecessors, search_fac
 from agentmem_server.services.expiry import sweep_expired
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import facts as fact_store
+from agentmem_server.store.changes import current_version
 from agentmem_server.store.log import WriteContext, record_read
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
 
@@ -25,6 +26,7 @@ class SearchRequest(Model):
 class SearchResponse(Model):
     hits: list[SearchHit]
     read_id: str
+    memory_version: str
 
 
 class ContextRequest(Model):
@@ -41,6 +43,7 @@ class ContextResponse(Model):
     facts: list[FactView]
     omitted: int
     read_id: str
+    memory_version: str
 
 
 def _normalized(time: TimeFilter) -> TimeFilter:
@@ -94,7 +97,7 @@ class ReadService:
                 known_at=time.known_at,
                 fact_ids=[hit.fact.id for hit in hits],
             )
-            return SearchResponse(hits=hits, read_id=str(read_id))
+            return SearchResponse(hits=hits, read_id=str(read_id), memory_version=current_version(conn).encode())
 
     def context(self, project: Project, scope: ScopeRef, request: ContextRequest, ctx: WriteContext) -> ContextResponse:
         time = _normalized(request.time)
@@ -141,6 +144,7 @@ class ReadService:
                 fact_ids=packed.fact_ids,
             )
             return ContextResponse(
+                memory_version=current_version(conn).encode(),
                 text=packed.text,
                 tokens=packed.tokens,
                 token_counter=self._rt.counter.name,

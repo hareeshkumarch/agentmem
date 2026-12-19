@@ -127,6 +127,17 @@ def retry_job(job_id: UUID) -> Call:
     return Call("POST", f"/v1/jobs/{job_id}/retry", models.Job)
 
 
+def memory_version() -> Call:
+    return Call("GET", "/v1/version", models.Version)
+
+
+def changes(scope: Scope, since: str | None, limit: int) -> Call:
+    params: dict[str, Any] = {**scope.body(), "limit": limit}
+    if since is not None:
+        params["since"] = since
+    return Call("GET", "/v1/changes", models.ChangePage, params=params)
+
+
 def remember_fact(scope: Scope, fact: Mapping[str, Any]) -> Call:
     return Call("POST", "/v1/facts", models.WriteResult, json={"scope": scope.body(), "fact": dict(fact)})
 

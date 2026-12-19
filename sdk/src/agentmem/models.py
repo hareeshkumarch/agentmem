@@ -75,6 +75,7 @@ class SearchHit(_Model):
 class SearchResult(_Model):
     hits: list[SearchHit]
     read_id: str
+    memory_version: str
 
 
 class ContextResult(_Model):
@@ -84,6 +85,7 @@ class ContextResult(_Model):
     facts: list[Fact]
     omitted: int
     read_id: str
+    memory_version: str
 
 
 class Entity(_Model):
@@ -280,3 +282,13 @@ class Job(_Model):
 
     def write_result(self) -> WriteResult | None:
         return WriteResult.model_validate(self.result) if self.result is not None else None
+
+
+class ChangePage(_Model):
+    changes: list[Operation]
+    cursor: str
+    more: bool
+
+
+class Version(_Model):
+    memory_version: str

@@ -8,7 +8,7 @@ from uuid import UUID
 from agentmem_server.db.pool import Connection, fetch_one
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import EntityRef, EntityView
-from agentmem_server.domain.values import normalize_text, stable_lock_key
+from agentmem_server.domain.values import normalize_text, number_tokens, stable_lock_key
 
 
 @dataclass(frozen=True)
@@ -26,6 +26,7 @@ class EntityThresholds:
     margin: float
     review_trigram: float
     review_embedding: float
+    numbers_must_match: bool = True
 
 
 @dataclass(frozen=True)
@@ -97,7 +98,8 @@ def _candidates(
         " JOIN entities e ON e.id = ee.entity_id"
         " WHERE e.scope_id = ANY(%(visible)s) AND ee.model = %(model)s"
         " AND 1 - (ee.embedding <=> %(vector)s::vector) >= %(review_embedding)s"
-        ") SELECT e.id, e.name, e.type, coalesce(l.trigram, 0) AS trigram, coalesce(s.embedding, 0) AS embedding"
+        ") SELECT e.id, e.name, e.type, coalesce(l.trigram, 0) AS trigram, coalesce(s.embedding, 0) AS embedding,"
+        " (SELECT array_agg(x.alias_norm) FROM entity_aliases x WHERE x.entity_id = e.id) AS aliases"
         " FROM entities e LEFT JOIN lexical l ON l.entity_id = e.id LEFT JOIN semantic s ON s.entity_id = e.id"
         " WHERE (l.entity_id IS NOT NULL OR s.entity_id IS NOT NULL) AND e.merged_into IS NULL",
         {
@@ -109,7 +111,13 @@ def _candidates(
             "review_embedding": thresholds.review_embedding,
         },
     ).fetchall()
-    found = [_Candidate(row, float(row["trigram"]), float(row["embedding"]), thresholds) for row in rows]
+    wanted = number_tokens(alias_norm)
+    found = [
+        _Candidate(row, float(row["trigram"]), float(row["embedding"]), thresholds)
+        for row in rows
+        if not thresholds.numbers_must_match
+        or any(number_tokens(alias) == wanted for alias in (row["aliases"] or [row["name"]]))
+    ]
     return sorted(found, key=lambda candidate: (-candidate.strength, str(candidate.row["id"])))
 
 

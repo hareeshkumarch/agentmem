@@ -61,7 +61,7 @@ class ReadService:
     def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
         time = _normalized(request.time)
         vector = self._rt.embedder.embed([request.query])[0]
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.snapshot() as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             visible = visible_scope_ids(conn, scope_id)
             if self._rt.settings.retrieval.expire_on_read:
@@ -94,7 +94,7 @@ class ReadService:
         vector = self._rt.embedder.embed([request.query])[0]
         retrieval = self._rt.settings.retrieval
         reference = time.as_of or time.known_at or datetime.now(UTC)
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.snapshot() as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             visible = visible_scope_ids(conn, scope_id)
             if retrieval.expire_on_read:

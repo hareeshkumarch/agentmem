@@ -33,6 +33,35 @@ def test_clear_fuzzy_match_is_used(runtime, project):
     assert _subject_ids(runtime, project, "lives_in") == _subject_ids(runtime, project, "works_on")
 
 
+def test_names_with_different_numbers_never_match(runtime, project):
+    remember(runtime, project, "capacity", value=40, subject="Room 101")
+    remember(runtime, project, "capacity", value=12, subject="Room 102")
+    remember(runtime, project, "floor", value=1, subject="room 101")
+    assert len(_subject_ids(runtime, project, "capacity")) == 2
+    assert _subject_ids(runtime, project, "floor") < _subject_ids(runtime, project, "capacity")
+    assert EntityService(runtime).candidates(project, USER, None) == []
+
+
+def test_number_rule_can_be_switched_off(runtime, project):
+    from dataclasses import replace
+
+    from agentmem_server.services.runtime import Runtime
+
+    loose = Runtime(
+        db=runtime.db,
+        settings=runtime.settings.model_copy(
+            update={"resolution": runtime.settings.resolution.model_copy(update={"entity_numbers_must_match": False})}
+        ),
+        embedder=runtime.embedder,
+        extractor=runtime.extractor,
+        counter=runtime.counter,
+    )
+    assert replace(loose.entity_thresholds, numbers_must_match=True) == runtime.entity_thresholds
+    remember(loose, project, "capacity", value=40, subject="Room 101")
+    remember(loose, project, "occupancy", value=12, subject="Room 102")
+    assert _subject_ids(runtime, project, "capacity") == _subject_ids(runtime, project, "occupancy")
+
+
 def test_typed_names_stay_apart(runtime, project):
     remember(runtime, project, "founded_in", value=1998, subject="Jordan", subject_type="company")
     remember(runtime, project, "age", value=31, subject="Jordan", subject_type="person")

@@ -119,12 +119,12 @@ class InspectService:
         return visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
 
     def fact_history(self, project: Project, scope: ScopeRef, fact_id: UUID) -> FactHistory:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.snapshot() as conn:
             visible = self._visible(conn, project, scope)
             fact = fact_store.get_fact(conn, fact_id, visible)
             versions = fact_store.lineage_versions(conn, fact.lineage_id, visible)
             latest = versions[-1] if versions else fact
-            history = FactHistory(
+            return FactHistory(
                 lineage_id=fact.lineage_id,
                 versions=versions,
                 operations=_operations_for(conn, project.id, [version.id for version in versions]),
@@ -137,30 +137,26 @@ class InspectService:
                     ).fetchall()
                 ],
             )
-            conn.rollback()
-            return history
 
     def provenance(self, project: Project, scope: ScopeRef, fact_id: UUID) -> FactProvenance:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.snapshot() as conn:
             visible = self._visible(conn, project, scope)
             fact = fact_store.get_fact(conn, fact_id, visible)
             sources = fact_store.fact_sources(conn, fact.id)
             episodes = [get_episode(conn, source.episode_id, visible) for source in sources]
             versions = fact_store.lineage_versions(conn, fact.lineage_id, visible)
-            result = FactProvenance(
+            return FactProvenance(
                 fact=fact,
                 sources=sources,
                 episodes=episodes,
                 operations=_operations_for(conn, project.id, [version.id for version in versions]),
             )
-            conn.rollback()
-            return result
 
     def entity_timeline(self, project: Project, scope: ScopeRef, entity_id: UUID) -> EntityTimeline:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.snapshot() as conn:
             visible = self._visible(conn, project, scope)
             entity = get_entity(conn, entity_id, visible)
-            timeline = EntityTimeline(
+            return EntityTimeline(
                 entity=entity,
                 facts=fact_store.entity_facts(conn, entity_id, visible, include_superseded_beliefs=True),
                 tombstones=[
@@ -172,8 +168,6 @@ class InspectService:
                     ).fetchall()
                 ],
             )
-            conn.rollback()
-            return timeline
 
     def operations(
         self,
@@ -204,15 +198,14 @@ class InspectService:
             clauses.append("seq < %s")
             params.append(before_seq)
         params.append(limit)
-        with self._rt.db.connection() as conn:
+        with self._rt.db.snapshot() as conn:
             rows = conn.execute(
                 f"SELECT * FROM operations WHERE {' AND '.join(clauses)} ORDER BY seq DESC LIMIT %s", params
             ).fetchall()
-            conn.rollback()
         return [operation_from_row(row) for row in rows]
 
     def runs(self, project: Project, limit: int) -> list[RunSummary]:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.snapshot() as conn:
             rows = conn.execute(
                 "SELECT run_id, min(at) AS first_at, max(at) AS last_at, max(step) AS max_step, "
                 "count(*) FILTER (WHERE source = 'read') AS reads, count(*) FILTER (WHERE source = 'op') AS operations "
@@ -223,11 +216,10 @@ class InspectService:
                 "GROUP BY run_id ORDER BY max(at) DESC LIMIT %s",
                 (project.id, project.id, limit),
             ).fetchall()
-            conn.rollback()
         return [RunSummary(**row) for row in rows]
 
     def step(self, project: Project, run_id: str, step: int) -> StepView:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.snapshot() as conn:
             events = conn.execute(
                 "SELECT step, at, scope_id FROM reads WHERE project_id = %s AND run_id = %s "
                 "UNION ALL SELECT step, at, scope_id FROM operations WHERE project_id = %s AND run_id = %s",
@@ -259,7 +251,7 @@ class InspectService:
                     (project.id, run_id, step),
                 ).fetchall()
             ]
-            view = StepView(
+            return StepView(
                 run_id=run_id,
                 step=step,
                 steps=steps,
@@ -270,8 +262,6 @@ class InspectService:
                 added=[fact for fact in known if fact.id not in previous_ids],
                 removed=[fact for fact in previous if fact.id not in known_ids],
             )
-            conn.rollback()
-            return view
 
     def _known(self, conn: Connection, visible: Sequence[UUID], moment: datetime) -> list[FactView]:
         return fact_store.query_facts(

@@ -29,6 +29,7 @@ class Runtime:
             margin=resolution.entity_match_margin,
             review_trigram=resolution.entity_review_trigram_threshold,
             review_embedding=resolution.entity_review_embedding_threshold,
+            numbers_must_match=resolution.entity_numbers_must_match,
         )
 
     def trust_for(self, kind: EpisodeKind) -> int:

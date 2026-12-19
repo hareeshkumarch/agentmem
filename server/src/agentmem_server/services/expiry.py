@@ -19,6 +19,15 @@ _DUE = (
     "ORDER BY f.id"
 )
 
+_STILL_DUE = (
+    "SELECT f.recorded_at, "
+    "greatest(coalesce(f.valid_from, '-infinity'::timestamptz), f.last_confirmed_at) + p.ttl AS expires_at "
+    "FROM facts f JOIN predicates p ON p.project_id = f.project_id AND p.name = f.predicate "
+    "WHERE f.id = %s AND f.superseded_at IS NULL AND f.valid_to IS NULL AND f.status = 'asserted' "
+    "AND p.ttl IS NOT NULL "
+    "AND greatest(coalesce(f.valid_from, '-infinity'::timestamptz), f.last_confirmed_at) + p.ttl <= now()"
+)
+
 
 def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID], ctx: WriteContext) -> list[UUID]:
     expired: list[UUID] = []
@@ -27,17 +36,16 @@ def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID],
             "SELECT pg_advisory_xact_lock(%s)",
             (stable_lock_key("fact", str(row["scope_id"]), str(row["subject_id"]), row["predicate"]),),
         )
-        still_due = conn.execute(
-            "SELECT 1 FROM facts WHERE id = %s AND superseded_at IS NULL AND valid_to IS NULL", (row["id"],)
-        ).fetchone()
+        still_due = conn.execute(_STILL_DUE, (row["id"],)).fetchone()
         if still_due is None:
             continue
         version = fact_store.new_version(
             conn,
             row["id"],
             status=FactStatus.ASSERTED,
-            valid_to=row["expires_at"],
+            valid_to=still_due["expires_at"],
             end_reason=EndReason.EXPIRED,
+            stamp=fact_store.write_stamp(conn, [still_due]),
         )
         record_operation(
             conn,
@@ -47,7 +55,7 @@ def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID],
             rule=f"expire: {row['predicate']} has a time to live",
             ctx=WriteContext(actor="expiry", run_id=ctx.run_id, step=ctx.step),
             fact_ids=[row["id"], version],
-            payload={"predicate": row["predicate"], "expires_at": row["expires_at"].isoformat()},
+            payload={"predicate": row["predicate"], "expires_at": still_due["expires_at"].isoformat()},
         )
         expired.append(row["id"])
     return expired

@@ -103,6 +103,7 @@ def apply_claim(
         (stable_lock_key("fact", str(scope_id), str(claim.subject.id), claim.predicate.name),),
     )
     rows = fact_store.lock_current(conn, scope_id, claim.subject.id, claim.predicate.name)
+    stamp = fact_store.write_stamp(conn, rows)
     current = [_existing(row) for row in rows]
     candidate = Candidate(
         object_key=claim.obj.key if claim.obj is not None else None,
@@ -122,7 +123,7 @@ def apply_claim(
     try:
         with conn.transaction():
             touched, result_id = _apply_actions(
-                conn, decision, claim, source, project_id, scope_id, model, {row["id"]: row for row in rows}
+                conn, decision, claim, source, project_id, scope_id, model, {row["id"]: row for row in rows}, stamp
             )
     except psycopg.errors.ExclusionViolation as exc:
         raise ConflictError(f"writing {claim.predicate.name!r} would leave two current values for one subject") from exc
@@ -186,12 +187,13 @@ def _apply_actions(
     scope_id: UUID,
     model: str,
     current_by_id: dict[UUID, dict[str, Any]],
+    stamp: datetime,
 ) -> tuple[list[UUID], UUID | None]:
     touched: list[UUID] = []
     result_id: UUID | None = None
     for action in decision.actions:
         if isinstance(action, Reinforce):
-            fact_store.reinforce(conn, action.fact_id, action.confidence)
+            fact_store.reinforce(conn, action.fact_id, action.confidence, stamp)
             fact_store.add_source(conn, action.fact_id, source.episode_id, source.span, source.extractor_version)
             touched.append(action.fact_id)
             result_id = action.fact_id
@@ -202,17 +204,18 @@ def _apply_actions(
                 status=FactStatus.ASSERTED,
                 valid_to=action.valid_to,
                 end_reason=action.reason,
+                stamp=stamp,
             )
             touched.extend([action.fact_id, version])
         elif isinstance(action, Retract):
             row = current_by_id.get(action.fact_id)
             valid_to = row["valid_to"] if row is not None else None
             version = fact_store.new_version(
-                conn, action.fact_id, status=FactStatus.RETRACTED, valid_to=valid_to, end_reason=None
+                conn, action.fact_id, status=FactStatus.RETRACTED, valid_to=valid_to, end_reason=None, stamp=stamp
             )
             touched.extend([action.fact_id, version])
         else:
-            result_id = _insert(conn, action, claim, source, project_id, scope_id, model)
+            result_id = _insert(conn, action, claim, source, project_id, scope_id, model, stamp)
             touched.append(result_id)
     return touched, result_id
 
@@ -225,6 +228,7 @@ def _insert(
     project_id: UUID,
     scope_id: UUID,
     model: str,
+    stamp: datetime,
 ) -> UUID:
     if claim.obj is None:
         raise ConflictError("cannot insert a fact without an object")
@@ -255,6 +259,7 @@ def _insert(
             valid_from_precision=precision,
             origin=claim.origin,
         ),
+        stamp,
     )
     fact_store.add_embedding(conn, fact_id, model, claim.embedding)
     fact_store.add_source(conn, fact_id, source.episode_id, source.span, source.extractor_version)

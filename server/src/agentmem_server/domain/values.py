@@ -14,6 +14,11 @@ def normalize_text(value: str) -> str:
     return " ".join(value.casefold().split())
 
 
+def number_tokens(value: str) -> tuple[str, ...]:
+    tokens = (token.strip(".,;:!?()[]{}'\"") for token in normalize_text(value).split())
+    return tuple(sorted(token for token in tokens if any(char.isdigit() for char in token)))
+
+
 def normalize_identifier(value: str) -> str:
     pieces: list[str] = []
     current: list[str] = []

@@ -52,6 +52,12 @@ class Database:
         with self._pool.connection() as conn, conn.transaction():
             yield conn
 
+    @contextmanager
+    def snapshot(self) -> Iterator[Connection]:
+        with self._pool.connection() as conn, conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            yield conn
+
 
 def connect(database_url: str, *, vectors: bool = True) -> Connection:
     conn = psycopg.connect(database_url, row_factory=dict_row, autocommit=False)

@@ -93,5 +93,6 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 
 - Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
 - Sizing target is one Postgres with about 100,000 facts per project. Writes run synchronously inside the request.
+- Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

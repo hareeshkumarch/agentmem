@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -18,7 +18,7 @@ from agentmem_server.domain.enums import (
     TimePrecision,
     ValueType,
 )
-from agentmem_server.domain.errors import NotFoundError
+from agentmem_server.domain.errors import ConflictError, NotFoundError
 from agentmem_server.domain.models import EntityRef, FactObjectView, FactView, SourceView, TimeFilter
 from agentmem_server.domain.values import ScalarValue, display_value
 
@@ -130,18 +130,29 @@ def time_clause(time: TimeFilter, alias: str = "f") -> tuple[str, list[Any]]:
 def lock_current(conn: Connection, scope_id: UUID, subject_id: UUID, predicate: str) -> list[dict[str, Any]]:
     return conn.execute(
         "SELECT id, lineage_id, object_entity_id, object_value, value_type, trust, confidence, status, "
-        "valid_from, valid_to, origin FROM facts WHERE scope_id = %s AND subject_id = %s AND predicate = %s "
+        "valid_from, valid_to, origin, recorded_at FROM facts "
+        "WHERE scope_id = %s AND subject_id = %s AND predicate = %s "
         "AND superseded_at IS NULL AND status <> 'retracted' ORDER BY valid_from NULLS FIRST FOR UPDATE",
         (scope_id, subject_id, predicate),
     ).fetchall()
 
 
-def insert_fact(conn: Connection, fact: NewFact) -> UUID:
+def write_stamp(conn: Connection, locked: Sequence[Mapping[str, Any]]) -> datetime:
+    row = fetch_one(conn, "SELECT clock_timestamp() AS now")
+    stamp: datetime = row["now"]
+    for item in locked:
+        floor: datetime = item["recorded_at"] + timedelta(microseconds=1)
+        stamp = max(stamp, floor)
+    return stamp
+
+
+def insert_fact(conn: Connection, fact: NewFact, stamp: datetime) -> UUID:
     row = fetch_one(
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
         "object_value, value_type, statement, confidence, trust, status, valid_from, valid_to, valid_from_precision, "
-        "origin) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "origin, recorded_at, last_confirmed_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "RETURNING id",
         (
             fact.lineage_id or uuid4(),
@@ -161,6 +172,8 @@ def insert_fact(conn: Connection, fact: NewFact) -> UUID:
             fact.valid_to,
             fact.valid_from_precision.value,
             fact.origin.value,
+            stamp,
+            stamp,
         ),
     )
     fact_id: UUID = row["id"]
@@ -174,17 +187,22 @@ def new_version(
     status: FactStatus,
     valid_to: datetime | None,
     end_reason: EndReason | None,
+    stamp: datetime,
 ) -> UUID:
-    conn.execute("UPDATE facts SET superseded_at = now() WHERE id = %s AND superseded_at IS NULL", (fact_id,))
+    closed = conn.execute(
+        "UPDATE facts SET superseded_at = %s WHERE id = %s AND superseded_at IS NULL", (stamp, fact_id)
+    ).rowcount
+    if closed != 1:
+        raise ConflictError("the fact changed while this write was running")
     row = fetch_one(
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
         "object_value, value_type, statement, confidence, trust, status, end_reason, valid_from, valid_to, "
-        "valid_from_precision, last_confirmed_at, reinforcement_count, origin) "
+        "valid_from_precision, last_confirmed_at, reinforcement_count, origin, recorded_at) "
         "SELECT lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, object_value, "
         "value_type, statement, confidence, trust, %s, %s, valid_from, %s, valid_from_precision, last_confirmed_at, "
-        "reinforcement_count, origin FROM facts WHERE id = %s RETURNING id",
-        (status.value, end_reason.value if end_reason is not None else None, valid_to, fact_id),
+        "reinforcement_count, origin, %s FROM facts WHERE id = %s RETURNING id",
+        (status.value, end_reason.value if end_reason is not None else None, valid_to, stamp, fact_id),
     )
     version_id: UUID = row["id"]
     conn.execute("UPDATE facts SET superseded_by = %s WHERE id = %s", (version_id, fact_id))
@@ -202,11 +220,11 @@ def new_version(
     return version_id
 
 
-def reinforce(conn: Connection, fact_id: UUID, confidence: float) -> None:
+def reinforce(conn: Connection, fact_id: UUID, confidence: float, stamp: datetime) -> None:
     conn.execute(
-        "UPDATE facts SET confidence = %s, last_confirmed_at = now(), reinforcement_count = reinforcement_count + 1 "
-        "WHERE id = %s",
-        (confidence, fact_id),
+        "UPDATE facts SET confidence = %s, last_confirmed_at = greatest(last_confirmed_at, %s), "
+        "reinforcement_count = reinforcement_count + 1 WHERE id = %s",
+        (confidence, stamp, fact_id),
     )
 
 

@@ -48,6 +48,7 @@ class ResolutionSettings(BaseSettings):
     entity_match_margin: float = 0.1
     entity_review_trigram_threshold: float = 0.4
     entity_review_embedding_threshold: float = 0.75
+    entity_numbers_must_match: bool = True
     predicate_embedding_threshold: float = 0.9
     trust_levels: dict[EpisodeKind, int] = Field(
         default_factory=lambda: {

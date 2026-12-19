@@ -1,0 +1,413 @@
+{
+  "scenarios_file": "benchmark/scenarios/drift-700.jsonl",
+  "scenarios": 700,
+  "questions": 1100,
+  "k": 10,
+  "embedder": "hashing:char3-4-5:d512",
+  "baseline": "every write appended to a log; answers take the most recently written value for single-valued predicates and every value ever written for multi-valued ones; no valid time, trust or retraction handling",
+  "results": {
+    "agentmem": {
+      "overall": {
+        "right": 1100,
+        "total": 1100,
+        "accuracy": 1.0
+      },
+      "by_question": {
+        "moves": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "moves:as_of": {
+          "right": 200,
+          "total": 200,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "late_news": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "late_news:as_of": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "retraction": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "trust": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "many_with_retraction": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "correction": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "known_at": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "known_at:known_at": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        }
+      }
+    },
+    "latest_write_baseline": {
+      "overall": {
+        "right": 500,
+        "total": 1100,
+        "accuracy": 0.4545
+      },
+      "by_question": {
+        "moves": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "moves:as_of": {
+          "right": 0,
+          "total": 200,
+          "accuracy": 0.0,
+          "examples_missed": [
+            {
+              "scenario": "moves-0",
+              "query": "where did Asha Rao 0 live",
+              "expected": [
+                "Hanoi"
+              ],
+              "got": [
+                "Gdansk"
+              ]
+            },
+            {
+              "scenario": "moves-0",
+              "query": "where did Asha Rao 0 live",
+              "expected": [],
+              "got": [
+                "Gdansk"
+              ]
+            },
+            {
+              "scenario": "moves-1",
+              "query": "where did Ben Rao 1 live",
+              "expected": [
+                "Hanoi"
+              ],
+              "got": [
+                "Nairobi"
+              ]
+            },
+            {
+              "scenario": "moves-1",
+              "query": "where did Ben Rao 1 live",
+              "expected": [],
+              "got": [
+                "Nairobi"
+              ]
+            },
+            {
+              "scenario": "moves-2",
+              "query": "where did Chen Rao 2 live",
+              "expected": [
+                "Hanoi"
+              ],
+              "got": [
+                "Recife"
+              ]
+            }
+          ]
+        },
+        "late_news": {
+          "right": 0,
+          "total": 100,
+          "accuracy": 0.0,
+          "examples_missed": [
+            {
+              "scenario": "late_news-100",
+              "query": "where does Eli Ito 100 live",
+              "expected": [
+                "Nairobi"
+              ],
+              "got": [
+                "Osaka"
+              ]
+            },
+            {
+              "scenario": "late_news-101",
+              "query": "where does Farah Ito 101 live",
+              "expected": [
+                "Pune"
+              ],
+              "got": [
+                "Hyderabad"
+              ]
+            },
+            {
+              "scenario": "late_news-102",
+              "query": "where does Gopal Ito 102 live",
+              "expected": [
+                "Denver"
+              ],
+              "got": [
+                "Pune"
+              ]
+            },
+            {
+              "scenario": "late_news-103",
+              "query": "where does Hana Ito 103 live",
+              "expected": [
+                "Hanoi"
+              ],
+              "got": [
+                "Nairobi"
+              ]
+            },
+            {
+              "scenario": "late_news-104",
+              "query": "where does Ivan Ito 104 live",
+              "expected": [
+                "Lisbon"
+              ],
+              "got": [
+                "Osaka"
+              ]
+            }
+          ]
+        },
+        "late_news:as_of": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "retraction": {
+          "right": 0,
+          "total": 100,
+          "accuracy": 0.0,
+          "examples_missed": [
+            {
+              "scenario": "retraction-200",
+              "query": "where does Ivan Haddad 200 work",
+              "expected": [],
+              "got": [
+                "Contoso"
+              ]
+            },
+            {
+              "scenario": "retraction-201",
+              "query": "where does Jia Haddad 201 work",
+              "expected": [],
+              "got": [
+                "Northwind"
+              ]
+            },
+            {
+              "scenario": "retraction-202",
+              "query": "where does Kofi Haddad 202 work",
+              "expected": [],
+              "got": [
+                "Vandelay"
+              ]
+            },
+            {
+              "scenario": "retraction-203",
+              "query": "where does Lena Haddad 203 work",
+              "expected": [],
+              "got": [
+                "Globex"
+              ]
+            },
+            {
+              "scenario": "retraction-204",
+              "query": "where does Asha Mehta 204 work",
+              "expected": [],
+              "got": [
+                "Vandelay"
+              ]
+            }
+          ]
+        },
+        "trust": {
+          "right": 0,
+          "total": 100,
+          "accuracy": 0.0,
+          "examples_missed": [
+            {
+              "scenario": "trust-300",
+              "query": "where does Asha Novak 300 work",
+              "expected": [
+                "Stark Labs"
+              ],
+              "got": [
+                "Hooli"
+              ]
+            },
+            {
+              "scenario": "trust-301",
+              "query": "where does Ben Novak 301 work",
+              "expected": [
+                "Globex"
+              ],
+              "got": [
+                "Vandelay"
+              ]
+            },
+            {
+              "scenario": "trust-302",
+              "query": "where does Chen Novak 302 work",
+              "expected": [
+                "Contoso"
+              ],
+              "got": [
+                "Vandelay"
+              ]
+            },
+            {
+              "scenario": "trust-303",
+              "query": "where does Dara Novak 303 work",
+              "expected": [
+                "Contoso"
+              ],
+              "got": [
+                "Initech"
+              ]
+            },
+            {
+              "scenario": "trust-304",
+              "query": "where does Eli Novak 304 work",
+              "expected": [
+                "Initech"
+              ],
+              "got": [
+                "Stark Labs"
+              ]
+            }
+          ]
+        },
+        "many_with_retraction": {
+          "right": 0,
+          "total": 100,
+          "accuracy": 0.0,
+          "examples_missed": [
+            {
+              "scenario": "many_with_retraction-400",
+              "query": "what does Eli Silva 400 enjoy",
+              "expected": [
+                "jazz",
+                "sailing"
+              ],
+              "got": [
+                "climbing",
+                "jazz",
+                "sailing"
+              ]
+            },
+            {
+              "scenario": "many_with_retraction-401",
+              "query": "what does Farah Silva 401 enjoy",
+              "expected": [
+                "baking",
+                "jazz"
+              ],
+              "got": [
+                "baking",
+                "cycling",
+                "jazz"
+              ]
+            },
+            {
+              "scenario": "many_with_retraction-402",
+              "query": "what does Gopal Silva 402 enjoy",
+              "expected": [
+                "chess",
+                "jazz"
+              ],
+              "got": [
+                "astronomy",
+                "chess",
+                "jazz"
+              ]
+            },
+            {
+              "scenario": "many_with_retraction-403",
+              "query": "what does Hana Silva 403 enjoy",
+              "expected": [
+                "astronomy",
+                "jazz"
+              ],
+              "got": [
+                "astronomy",
+                "jazz",
+                "pottery"
+              ]
+            },
+            {
+              "scenario": "many_with_retraction-404",
+              "query": "what does Ivan Silva 404 enjoy",
+              "expected": [
+                "astronomy",
+                "poetry"
+              ],
+              "got": [
+                "astronomy",
+                "poetry",
+                "sailing"
+              ]
+            }
+          ]
+        },
+        "correction": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "known_at": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "known_at:known_at": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        }
+      }
+    }
+  },
+  "environment": {
+    "cpu_count": 4,
+    "memory_gib": 15.7,
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "pgvector": "0.6.0",
+    "postgres_on_same_host": true
+  }
+}

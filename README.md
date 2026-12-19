@@ -25,6 +25,7 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 | `inspector/` | Next.js memory inspector: facts over time, runs and steps, provenance, operation log, erase, duplicate review, jobs and policy |
 | `tests/` | Unit, integration, property (Hypothesis), API, SDK and MCP tests against real Postgres |
 | `tools/check_rules.py` | AST check that no Python file imports `re` or contains a docstring |
+| `benchmark/` | Latency harness and drift evaluation, with recorded results ([benchmark/README.md](benchmark/README.md)) |
 | `tools/inspector_smoke.py` | Seeds a project through the SDK and calls every inspector action and page through the inspector's proxy |
 
 ## Quick start
@@ -112,7 +113,7 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 ## Honest limits
 
 - Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
-- Sizing target is one Postgres with about 100,000 facts per project. Writes run synchronously inside the request.
+- Sizing target is one Postgres with about 100,000 facts per project. On a 4-CPU machine at 100k facts, writes took 31 ms and searches 257 ms at the median (see benchmark/README.md). Search time at that size is mostly the fuzzy text channel. Writes run synchronously inside the request.
 - Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
 - The change feed waits for the oldest running transaction in the whole Postgres cluster, so a long transaction anywhere on the server delays it.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.

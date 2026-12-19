@@ -1,0 +1,58 @@
+# Benchmarks
+
+Two harnesses, both run against a fresh Postgres database that they create and drop.
+
+## Latency (`latency.py`)
+
+```bash
+uv run python benchmark/latency.py --facts 100000 --queries 200 --workers 4 --out benchmark/results/latency-100k.json
+```
+
+It writes synthetic facts through the service layer from several threads (people, cities, companies and hobbies, with both single-valued and multi-valued predicates), runs `ANALYZE`, then times `search` and `context` for the same queries twice: once with the HNSW index and once with exact vector scans on the same data. The JSON records the environment and whether the vector query plan used the index.
+
+### Results
+
+Machine: 4 CPUs, 15.7 GiB RAM, x86_64, Postgres 16.16 with pgvector 0.6.0 on the same host, Python 3.13, `hashing` embedder (512 dimensions), 4 writer threads. Times are milliseconds measured in the client, including the database round trips.
+
+| Run | Facts written | Rows in searched scope | Write p50 / p95 / p99 | Writes per second | Search p50 / p95 / p99 | Context p50 / p95 / p99 |
+|---|---|---|---|---|---|---|
+| `latency-10k-hnsw.json` | 10,000 | 2,686 | 30 / 61 / 72 | 120 | 59 / 75 / 85 | 63 / 78 / 85 |
+| `latency-10k-exact.json` | 10,000 | 2,686 | 31 / 60 / 71 | 122 | 54 / 67 / 71 | 63 / 76 / 79 |
+| `latency-100k.json` (HNSW) | 100,000 | 26,868 | 31 / 76 / 92 | 105 | 257 / 326 / 355 | 264 / 345 / 390 |
+| same data, exact vectors | | | | | 317 / 378 / 402 | 322 / 384 / 418 |
+
+What the numbers show:
+
+- Writes stay near 31 ms at the median from 10k to 100k facts. The first 100k run did not: entity resolution scanned every alias and entity embedding, about 240 ms per write at 34k entities, and seeding slowed to about 35 writes per second. Resolution now uses the trigram index and an HNSW index on entity embeddings, and the rerun above seeded at 105 writes per second.
+- At 10k facts the HNSW path is slightly slower than an exact scan, which is why the index is only used once the table has `AGENTMEM_RETRIEVAL_VECTOR_INDEX_MIN_ROWS` rows (20,000 by default). At 100k the index saves about 60 ms per search.
+- Search at 100k is dominated by lexical work, not vectors. Timing each channel on a 30k-fact database: fuzzy trigram matching about 54 ms, exact vector ranking about 30 ms, full-text about 18 ms, entity mention lookup about 15 ms. The fuzzy channel uses a word-similarity threshold of 0.2, which is too loose for the trigram index, so Postgres scans the scope. With `AGENTMEM_RETRIEVAL_FUZZY_THRESHOLD=0.4` the same query used the index and took about 6 ms. The default stays at 0.2 because the effect on recall has not been measured.
+- The 10k runs were made before the entity index change; the 100k run includes it.
+
+## Drift evaluation (`drift.py`)
+
+```bash
+uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-700.jsonl
+uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-700.jsonl --out benchmark/results/drift-700.json
+```
+
+Each scenario is a list of events (`remember`, `correct`, `retract`, and `mark`, which notes the time) followed by questions with expected answers. The runner replays every scenario into one project, so the subjects compete with each other in search, then answers each question with a search filtered to the question's predicate and keeps asserted facts about the named subject. Any JSON-lines file in this format can be replayed.
+
+The baseline is a latest-write log: it keeps every write, answers single-valued questions with the most recently written value and multi-valued ones with every value ever written, and has no valid time, trust or retraction handling. It stands in for an append-only memory that ranks by recency.
+
+### Results (`drift-700.json`, 700 scenarios, 1,100 questions)
+
+| Question | agentmem | Latest-write baseline |
+|---|---|---|
+| Current value after moves | 100 / 100 | 100 / 100 |
+| Value at a past date (`as_of`) | 200 / 200 | 0 / 200 |
+| Current value when older news arrives late | 100 / 100 | 0 / 100 |
+| Past value when older news arrives late | 100 / 100 | 100 / 100 |
+| After a retraction | 100 / 100 | 0 / 100 |
+| User statement against a later agent guess | 100 / 100 | 0 / 100 |
+| Multi-valued after one retraction | 100 / 100 | 0 / 100 |
+| After a correction | 100 / 100 | 100 / 100 |
+| Current value after a later change | 100 / 100 | 100 / 100 |
+| What memory held at an earlier moment (`known_at`) | 100 / 100 | 100 / 100 |
+| Overall | 1,100 / 1,100 | 500 / 1,100 |
+
+These scenarios test the temporal, trust and retraction rules on structured writes. They do not test extraction from free text or semantic recall with a real embedding model, and a perfect score here says nothing about either. The suite also runs in CI on a smaller set (`tests/test_drift_eval.py`).

@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import Depends, Header, Query, Request
 
-from agentmem_server.domain.errors import AuthenticationError, ValidationFailedError
+from agentmem_server.domain.errors import AuthenticationError, RateLimitedError, ValidationFailedError
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.changes import ChangeService
 from agentmem_server.services.entities import EntityService
@@ -18,6 +18,7 @@ from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.keys import project_for_key
 from agentmem_server.store.log import WriteContext
+from agentmem_server.store.rate_limits import Bucket, take
 from agentmem_server.store.scopes import Project
 
 
@@ -49,9 +50,17 @@ def get_project(services: ServicesDep, authorization: Annotated[str | None, Head
     scheme, _, token = authorization.partition(" ")
     if scheme.casefold() != "bearer" or not token.strip():
         raise AuthenticationError("use 'Authorization: Bearer <api key>'")
+    limits = services.runtime.settings.rate_limit
     with services.runtime.db.connection() as conn:
         project = project_for_key(conn, token.strip())
-        conn.rollback()
+        wait = (
+            take(conn, project.id, Bucket(per_second=limits.requests_per_minute / 60, burst=limits.burst))
+            if limits.requests_per_minute > 0
+            else None
+        )
+        conn.commit()
+    if wait is not None:
+        raise RateLimitedError(wait)
     return project
 
 

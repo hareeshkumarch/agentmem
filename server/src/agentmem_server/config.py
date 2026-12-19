@@ -107,6 +107,13 @@ class EraseSettings(BaseSettings):
     min_probe_length: int = 3
 
 
+class RateLimitSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RATE_LIMIT_", extra="ignore")
+
+    requests_per_minute: float = Field(default=0.0, ge=0)
+    burst: int = Field(default=60, ge=1)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENTMEM_", env_file=".env", extra="ignore")
 
@@ -123,6 +130,7 @@ class Settings(BaseSettings):
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     erase: EraseSettings = Field(default_factory=EraseSettings)
     jobs: JobSettings = Field(default_factory=JobSettings)
+    rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
 
 
 @lru_cache(maxsize=1)

@@ -67,10 +67,12 @@ class AsyncMemory:
             except httpx.TransportError:
                 if not self._retry.retries_error(attempt):
                     raise
+                wait = self._retry.delay(attempt)
             else:
                 if not self._retry.retries_response(attempt, response):
                     return _decode(call, response)
-            await asyncio.sleep(self._retry.delay(attempt))
+                wait = self._retry.delay(attempt, response)
+            await asyncio.sleep(wait)
             attempt += 1
 
     @asynccontextmanager

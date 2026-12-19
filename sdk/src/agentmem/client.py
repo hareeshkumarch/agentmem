@@ -430,10 +430,12 @@ class Memory(_Operations):
             except httpx.TransportError:
                 if not self._retry.retries_error(attempt):
                     raise
+                wait = self._retry.delay(attempt)
             else:
                 if not self._retry.retries_response(attempt, response):
                     return _decode(call, response)
-            time.sleep(self._retry.delay(attempt))
+                wait = self._retry.delay(attempt, response)
+            time.sleep(wait)
             attempt += 1
 
     def _execute(self, call: Call) -> Any:

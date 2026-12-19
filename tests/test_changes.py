@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from typing import Any
 
 import pytest
 from agentmem import Memory
@@ -36,14 +38,19 @@ def drain(
     since: str,
     limit: int = 100,
     *,
-    expect: int = 1,
+    until: Callable[[list[Any]], bool] = bool,
 ):
     deadline = time.monotonic() + 10
     while True:
         seen, cursor = drain_once(service, project, scope, since, limit)
-        if len(seen) >= expect or time.monotonic() > deadline:
+        if until(seen) or time.monotonic() > deadline:
             return seen, cursor
         time.sleep(0.05)
+
+
+def touching(*results: Any) -> Callable[[list[Any]], bool]:
+    wanted = {fact.id for result in results for fact in result.facts}
+    return lambda seen: wanted <= {fact_id for op in seen for fact_id in op.fact_ids}
 
 
 def test_changes_since_a_version_list_new_writes_once(runtime: Runtime, project: Project):
@@ -51,7 +58,7 @@ def test_changes_since_a_version_list_new_writes_once(runtime: Runtime, project:
     start = service.version()
     first = remember(runtime, project, "lives_in", "Pune")
     second = remember(runtime, project, "lives_in", "Chennai")
-    seen, cursor = drain(service, project, None, start, expect=2)
+    seen, cursor = drain(service, project, None, start, until=touching(first, second))
     touched = {fact_id for op in seen for fact_id in op.fact_ids}
     assert {fact.id for fact in first.facts + second.facts} <= touched
     assert [op.seq for op in seen] == sorted({op.seq for op in seen})
@@ -63,10 +70,9 @@ def test_changes_since_a_version_list_new_writes_once(runtime: Runtime, project:
 def test_pages_have_no_gaps_or_repeats(runtime: Runtime, project: Project):
     service = ChangeService(runtime)
     start = service.version()
-    for city in ["Pune", "Chennai", "Delhi", "Goa"]:
-        remember(runtime, project, "lives_in", city)
-    whole, _ = drain(service, project, None, start, limit=100, expect=4)
-    paged, _ = drain(service, project, None, start, limit=1, expect=len(whole))
+    written = [remember(runtime, project, "lives_in", city) for city in ["Pune", "Chennai", "Delhi", "Goa"]]
+    whole, _ = drain(service, project, None, start, limit=100, until=touching(*written))
+    paged, _ = drain(service, project, None, start, limit=1, until=lambda seen: len(seen) >= len(whole))
     assert [op.id for op in paged] == [op.id for op in whole]
     assert len(whole) >= 4
 
@@ -74,10 +80,12 @@ def test_pages_have_no_gaps_or_repeats(runtime: Runtime, project: Project):
 def test_scope_filter_hides_sibling_agents_but_keeps_shared_changes(runtime: Runtime, project: Project):
     service = ChangeService(runtime)
     start = service.version()
-    remember(runtime, project, "likes", "tea", scope=ScopeRef(user="hareesh", agent="a"), cardinality="many")
-    remember(runtime, project, "likes", "coffee", scope=ScopeRef(user="hareesh", agent="b"), cardinality="many")
-    remember(runtime, project, "lives_in", "Pune", scope=ScopeRef(user="hareesh"))
-    seen, _ = drain(service, project, ScopeRef(user="hareesh", agent="a"), start, expect=2)
+    tea = remember(runtime, project, "likes", "tea", scope=ScopeRef(user="hareesh", agent="a"), cardinality="many")
+    coffee = remember(
+        runtime, project, "likes", "coffee", scope=ScopeRef(user="hareesh", agent="b"), cardinality="many"
+    )
+    pune = remember(runtime, project, "lives_in", "Pune", scope=ScopeRef(user="hareesh"))
+    seen, _ = drain(service, project, ScopeRef(user="hareesh", agent="a"), start, until=touching(tea, pune))
     with runtime.db.transaction() as conn:
         agent_a = resolve_scope(conn, project, ScopeRef(user="hareesh", agent="a"), create=False)
         agent_b = resolve_scope(conn, project, ScopeRef(user="hareesh", agent="b"), create=False)
@@ -85,7 +93,7 @@ def test_scope_filter_hides_sibling_agents_but_keeps_shared_changes(runtime: Run
     scopes = {op.scope_id for op in seen}
     assert agent_a in scopes and user in scopes
     assert agent_b not in scopes
-    everything, _ = drain(service, project, None, start, expect=3)
+    everything, _ = drain(service, project, None, start, until=touching(tea, coffee, pune))
     assert agent_b in {op.scope_id for op in everything}
 
 
@@ -98,11 +106,13 @@ def test_a_slow_transaction_is_never_skipped(runtime: Runtime, project: Project)
             slow_op = record_operation(
                 slow, project_id=project.id, scope_id=None, kind="noop", rule="slow: still running", ctx=WriteContext()
             )
-            remember(runtime, project, "lives_in", "Pune")
+            pune = remember(runtime, project, "lives_in", "Pune")
             seen, cursor = drain_once(service, project, None, start)
             assert all(op.id != slow_op for op in seen)
             assert seen == []
-        after, _ = drain(service, project, None, cursor, expect=2)
+        after, _ = drain(
+            service, project, None, cursor, until=lambda ops: touching(pune)(ops) and slow_op in {op.id for op in ops}
+        )
     finally:
         slow.close()
     ids = [op.id for op in after]
@@ -113,8 +123,10 @@ def test_a_slow_transaction_is_never_skipped(runtime: Runtime, project: Project)
 def test_search_reports_the_version_it_read(runtime: Runtime, project: Project):
     remember(runtime, project, "lives_in", "Pune")
     read = ReadService(runtime).search(project, ScopeRef(user="hareesh"), SearchRequest(query="Pune"), WriteContext())
-    remember(runtime, project, "lives_in", "Chennai")
-    seen, _ = drain(ChangeService(runtime), project, ScopeRef(user="hareesh"), read.memory_version)
+    chennai = remember(runtime, project, "lives_in", "Chennai")
+    seen, _ = drain(
+        ChangeService(runtime), project, ScopeRef(user="hareesh"), read.memory_version, until=touching(chennai)
+    )
     assert any("Chennai" in str(op.payload) or op.rule.startswith("supersede") for op in seen)
 
 
@@ -126,9 +138,13 @@ def test_bad_cursor_is_rejected(runtime: Runtime, project: Project):
 def test_sdk_reads_changes(client: TestClient, api_key: str):
     memory = Memory(api_key=api_key, user="hareesh", http_client=client)
     version = memory.memory_version()
-    memory.remember_fact("Hareesh", "lives_in", entity="Pune", cardinality="one")
+    written = memory.remember_fact("Hareesh", "lives_in", entity="Pune", cardinality="one")
+    deadline = time.monotonic() + 10
     page = memory.changes(version)
-    assert page.changes
+    while not touching(written)(page.changes) and time.monotonic() < deadline:
+        time.sleep(0.05)
+        page = memory.changes(version)
+    assert touching(written)(page.changes)
     assert not page.more
     assert memory.changes(page.cursor).changes == []
     bad = client.get("/v1/changes", params={"since": "x"}, headers={"Authorization": f"Bearer {api_key}"})

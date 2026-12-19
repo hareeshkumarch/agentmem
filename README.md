@@ -94,6 +94,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
 | `AGENTMEM_RETRIEVAL_VECTOR_INDEX` | `hnsw` | Builds an HNSW index per embedding model in the background at startup (or run `agentmem-server index`); `/health` reports its state. Searches over-fetch from the index and fall back to an exact scan when filters leave too few results. `none` keeps exact scans only |
 | `AGENTMEM_JOBS_WORKERS` | `1` | Job workers inside the API process; `0` leaves jobs to `agentmem-server worker` processes. `AGENTMEM_JOBS_MAX_ATTEMPTS`, `..._BACKOFF_SECONDS` and `..._LEASE_SECONDS` tune retries |
+| `AGENTMEM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `0` (off) | Per-project token bucket kept in Postgres, so it holds across API processes; `AGENTMEM_RATE_LIMIT_BURST` (default 60) sets the bucket size. Refused requests get 429 with `Retry-After`, which the SDK waits for (capped by `RetryPolicy.max_wait_seconds`) |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
 
 ## Development

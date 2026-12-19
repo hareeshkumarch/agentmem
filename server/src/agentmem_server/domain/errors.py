@@ -35,6 +35,15 @@ class AuthenticationError(AgentMemError):
     code = "unauthorized"
 
 
+class RateLimitedError(AgentMemError):
+    status_code = 429
+    code = "rate_limited"
+
+    def __init__(self, retry_after: float) -> None:
+        super().__init__(f"too many requests for this project; retry in {retry_after:.2f} seconds")
+        self.retry_after = retry_after
+
+
 class ProviderNotConfiguredError(AgentMemError):
     status_code = 503
     code = "provider_not_configured"

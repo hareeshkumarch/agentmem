@@ -1,0 +1,368 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from uuid import UUID
+
+from agentmem_server.db.pool import Connection
+from agentmem_server.domain.enums import (
+    Cardinality,
+    OperationKind,
+    Polarity,
+    PredicateOrigin,
+    TimePrecision,
+    ValueType,
+)
+from agentmem_server.domain.errors import ConflictError, ProviderNotConfiguredError, ValidationFailedError
+from agentmem_server.domain.inputs import EpisodeInput
+from agentmem_server.domain.models import AppliedChange, PredicateView, ScopeRef, TimeFilter, WriteResult
+from agentmem_server.domain.values import coerce_value, ensure_aware, normalize_text, value_key
+from agentmem_server.extraction.base import (
+    ExtractedClaim,
+    ExtractionRequest,
+    Extractor,
+    KnownPredicate,
+    RelatedFact,
+)
+from agentmem_server.resolver.rules import ObjectKey
+from agentmem_server.retrieval.search import search_facts
+from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
+from agentmem_server.services.runtime import Runtime, predicate_text
+from agentmem_server.store import facts as fact_store
+from agentmem_server.store import predicates as predicate_store
+from agentmem_server.store.entities import EntityThresholds, resolve_or_create_entity
+from agentmem_server.store.episodes import episode_hash, find_duplicate, store_episode
+from agentmem_server.store.log import WriteContext, record_operation
+from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    claim: ExtractedClaim
+    predicate_name: str
+    valid_from: datetime | None
+    precision: TimePrecision
+
+
+def parse_valid_from(raw: str | None, precision: TimePrecision) -> tuple[datetime | None, TimePrecision, str | None]:
+    if raw is None or not raw.strip():
+        return None, TimePrecision.UNKNOWN, None
+    try:
+        parsed = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None, TimePrecision.UNKNOWN, f"valid_from {raw!r} is not ISO 8601, stored without a start time"
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return (
+        parsed.astimezone(UTC),
+        precision if precision is not TimePrecision.UNKNOWN else TimePrecision.EXACT,
+        None,
+    )
+
+
+def locate_evidence(content: str, evidence: str) -> tuple[int, int] | None:
+    needle = evidence.strip()
+    if not needle:
+        return None
+    start = content.find(needle)
+    if start < 0:
+        return None
+    return (start, start + len(needle))
+
+
+class IngestService:
+    def __init__(self, runtime: Runtime) -> None:
+        self._rt = runtime
+
+    def _extractor(self) -> Extractor:
+        if self._rt.extractor is None:
+            raise ProviderNotConfiguredError(
+                "no extraction provider is configured; set AGENTMEM_EXTRACTION_PROVIDER or send extract=false"
+            )
+        return self._rt.extractor
+
+    def ingest(self, project: Project, scope: ScopeRef, data: EpisodeInput, ctx: WriteContext) -> WriteResult:
+        occurred_at = ensure_aware(data.occurred_at) if data.occurred_at else datetime.now(UTC)
+        extractor = self._extractor() if data.extract else None
+        with self._rt.db.transaction() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=True)
+            duplicate = find_duplicate(conn, scope_id, episode_hash(data.kind, data.author, data.content))
+            if duplicate is not None:
+                return WriteResult(episode_id=duplicate, duplicate=True)
+            visible = visible_scope_ids(conn, scope_id)
+            related = self._related(conn, visible, data.content) if extractor is not None else []
+            known = [
+                KnownPredicate(name=item.name, cardinality=item.cardinality, description=item.description)
+                for item in predicate_store.list_predicates(conn, project.id)
+            ]
+        claims: list[ExtractedClaim] = []
+        if extractor is not None:
+            claims = extractor.extract(
+                ExtractionRequest(
+                    content=data.content,
+                    kind=data.kind,
+                    author=data.author,
+                    occurred_at=occurred_at,
+                    related_facts=related,
+                    known_predicates=known,
+                )
+            )
+        return self._apply(project, scope, data, ctx, occurred_at, claims, extractor.version if extractor else "")
+
+    def _related(self, conn: Connection, visible: Sequence[UUID], content: str) -> list[RelatedFact]:
+        settings = self._rt.settings
+        vector = self._rt.embedder.embed([content])[0]
+        hits = search_facts(
+            conn,
+            visible=visible,
+            query=content,
+            time=TimeFilter(),
+            k=settings.extraction.related_fact_limit,
+            model=self._rt.embedder.model_id,
+            vector=vector,
+            settings=settings.retrieval,
+            reference_time=datetime.now(UTC),
+        )
+        return [
+            RelatedFact(
+                subject=hit.fact.subject.name,
+                predicate=hit.fact.predicate,
+                value=hit.fact.object.display,
+                statement=hit.fact.statement,
+                valid_from=hit.fact.valid_from,
+            )
+            for hit in hits
+        ]
+
+    def _apply(
+        self,
+        project: Project,
+        scope: ScopeRef,
+        data: EpisodeInput,
+        ctx: WriteContext,
+        occurred_at: datetime,
+        claims: Sequence[ExtractedClaim],
+        extractor_version: str,
+    ) -> WriteResult:
+        min_confidence = self._rt.settings.extraction.min_confidence
+        skipped: list[str] = []
+        prepared: list[_Prepared] = []
+        for index, claim in enumerate(claims):
+            if claim.confidence < min_confidence:
+                skipped.append(f"claim {index}: confidence {claim.confidence:.2f} is below {min_confidence:.2f}")
+                continue
+            try:
+                name = predicate_store.predicate_name(claim.predicate)
+            except ValidationFailedError as exc:
+                skipped.append(f"claim {index}: {exc}")
+                continue
+            valid_from, precision, note = parse_valid_from(claim.valid_from, claim.valid_from_precision)
+            if note is not None:
+                skipped.append(f"claim {index}: {note}")
+            prepared.append(_Prepared(claim, name, valid_from, precision))
+        texts: list[str] = []
+        for item in prepared:
+            texts.extend(
+                [
+                    item.claim.statement,
+                    item.claim.subject,
+                    predicate_text(item.predicate_name, item.claim.predicate_description),
+                ]
+            )
+            if item.claim.object_entity:
+                texts.append(item.claim.object_entity)
+        vectors = self._rt.embed_many(texts)
+        changes: list[AppliedChange] = []
+        with self._rt.db.transaction() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=True)
+            visible = visible_scope_ids(conn, scope_id)
+            episode = store_episode(
+                conn,
+                scope_id=scope_id,
+                kind=data.kind,
+                author=data.author,
+                run_id=ctx.run_id,
+                step=ctx.step,
+                content=data.content,
+                metadata=data.metadata,
+                occurred_at=occurred_at,
+            )
+            if episode.duplicate:
+                return WriteResult(episode_id=episode.id, duplicate=True)
+            record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=scope_id,
+                kind=OperationKind.EPISODE.value,
+                rule=f"episode: {data.kind.value} stored",
+                ctx=ctx,
+                payload={
+                    "episode_id": str(episode.id),
+                    "claims": len(claims),
+                    "extractor": extractor_version,
+                },
+            )
+            for index, item in enumerate(prepared):
+                try:
+                    with conn.transaction():
+                        change = self._apply_one(
+                            conn,
+                            project,
+                            scope_id,
+                            visible,
+                            item,
+                            episode.id,
+                            episode.occurred_at,
+                            data,
+                            ctx,
+                            vectors,
+                            extractor_version,
+                        )
+                except (ValidationFailedError, ConflictError) as exc:
+                    skipped.append(f"claim {index}: {exc}")
+                    continue
+                changes.append(change)
+            touched = [fact_id for change in changes for fact_id in change.fact_ids]
+            return WriteResult(
+                episode_id=episode.id,
+                changes=changes,
+                facts=fact_store.get_facts(conn, list(dict.fromkeys(touched))),
+                skipped=skipped,
+            )
+
+    def _apply_one(
+        self,
+        conn: Connection,
+        project: Project,
+        scope_id: UUID,
+        visible: Sequence[UUID],
+        item: _Prepared,
+        episode_id: UUID,
+        observed_at: datetime,
+        data: EpisodeInput,
+        ctx: WriteContext,
+        vectors: dict[str, Sequence[float]],
+        extractor_version: str,
+    ) -> AppliedChange:
+        claim = item.claim
+        model = self._rt.embedder.model_id
+        resolution = self._rt.settings.resolution
+        thresholds = EntityThresholds(resolution.entity_trigram_threshold, resolution.entity_embedding_threshold)
+        predicate = self._predicate(conn, project, item, vectors, ctx)
+        subject = resolve_or_create_entity(
+            conn,
+            write_scope=scope_id,
+            visible=visible,
+            name=claim.subject,
+            entity_type=claim.subject_type,
+            model=model,
+            vector=vectors[claim.subject],
+            thresholds=thresholds,
+        ).entity
+        obj: ResolvedObject | None = None
+        replaces: ObjectKey | None = None
+        if claim.value_type is ValueType.ENTITY:
+            if not claim.object_entity:
+                if claim.polarity is not Polarity.NEGATE:
+                    raise ValidationFailedError("entity claim has no object_entity")
+            else:
+                entity = resolve_or_create_entity(
+                    conn,
+                    write_scope=scope_id,
+                    visible=visible,
+                    name=claim.object_entity,
+                    entity_type=claim.object_entity_type,
+                    model=model,
+                    vector=vectors[claim.object_entity],
+                    thresholds=thresholds,
+                ).entity
+                obj = ResolvedObject(ValueType.ENTITY, entity, None)
+            if claim.replaces_value:
+                replaced = self._find_entity(conn, visible, claim.replaces_value)
+                replaces = ("entity", str(replaced)) if replaced is not None else None
+        else:
+            if claim.object_value is None:
+                if claim.polarity is not Polarity.NEGATE:
+                    raise ValidationFailedError("value claim has no object_value")
+            else:
+                obj = ResolvedObject(claim.value_type, None, coerce_value(claim.object_value, claim.value_type))
+            if claim.replaces_value:
+                replaces = value_key(claim.value_type, coerce_value(claim.replaces_value, claim.value_type))
+        resolved = ResolvedClaim(
+            subject=subject,
+            predicate=predicate,
+            obj=obj,
+            statement=claim.statement,
+            confidence=claim.confidence,
+            trust=self._rt.trust_for(data.kind) + (resolution.correction_trust_bonus if replaces is not None else 0),
+            valid_from=item.valid_from,
+            precision=item.precision,
+            observed_at=observed_at,
+            polarity=claim.polarity,
+            replaces_key=replaces,
+            target_fact_id=None,
+            embedding=vectors[claim.statement],
+        )
+        return apply_claim(
+            conn,
+            project_id=project.id,
+            scope_id=scope_id,
+            claim=resolved,
+            source=ClaimSource(episode_id, locate_evidence(data.content, claim.evidence), extractor_version),
+            ctx=ctx,
+            model=model,
+        )
+
+    def _find_entity(self, conn: Connection, visible: Sequence[UUID], name: str) -> UUID | None:
+        row = conn.execute(
+            "SELECT entity_id FROM entity_aliases WHERE scope_id = ANY(%s) AND alias_norm = %s LIMIT 1",
+            (list(visible), normalize_text(name)),
+        ).fetchone()
+        return row["entity_id"] if row is not None else None
+
+    def _predicate(
+        self,
+        conn: Connection,
+        project: Project,
+        item: _Prepared,
+        vectors: dict[str, Sequence[float]],
+        ctx: WriteContext,
+    ) -> PredicateView:
+        existing = predicate_store.get_predicate(conn, project.id, item.predicate_name)
+        if existing is not None:
+            return existing
+        text = predicate_text(item.predicate_name, item.claim.predicate_description)
+        vector = vectors[text]
+        nearest = predicate_store.nearest_predicate(
+            conn,
+            project.id,
+            self._rt.embedder.model_id,
+            vector,
+            self._rt.settings.resolution.predicate_embedding_threshold,
+        )
+        if nearest is not None:
+            return nearest
+        mode = self._rt.settings.extraction.new_predicate_cardinality
+        cardinality = item.claim.cardinality if mode == "model" else Cardinality(mode)
+        view = predicate_store.register_predicate(
+            conn,
+            project_id=project.id,
+            name=item.predicate_name,
+            cardinality=cardinality,
+            ttl_seconds=None,
+            description=item.claim.predicate_description,
+            origin=PredicateOrigin.INFERRED,
+            model=self._rt.embedder.model_id,
+            vector=vector,
+        )
+        record_operation(
+            conn,
+            project_id=project.id,
+            scope_id=None,
+            kind=OperationKind.PREDICATE.value,
+            rule=f"predicate: {item.predicate_name} inferred {cardinality.value}",
+            ctx=ctx,
+            payload={"predicate": item.predicate_name},
+        )
+        return view

@@ -1,0 +1,439 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+from agentmem_server.db.pool import Connection
+from agentmem_server.domain.enums import (
+    Cardinality,
+    OperationKind,
+    Polarity,
+    PredicateOrigin,
+    TimePrecision,
+    ValueType,
+)
+from agentmem_server.domain.errors import ConflictError, ValidationFailedError
+from agentmem_server.domain.inputs import (
+    CorrectionInput,
+    FactInput,
+    ObjectInput,
+    PredicateInput,
+    PredicatePatch,
+    RetractionInput,
+)
+from agentmem_server.domain.models import EntityRef, PredicateView, ScopeRef, WriteResult
+from agentmem_server.domain.values import (
+    coerce_value,
+    display_value,
+    ensure_aware,
+    infer_value_type,
+)
+from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
+from agentmem_server.services.runtime import Runtime, predicate_text
+from agentmem_server.store import facts as fact_store
+from agentmem_server.store import predicates as predicate_store
+from agentmem_server.store.entities import EntityThresholds, get_entity, resolve_or_create_entity
+from agentmem_server.store.episodes import store_episode
+from agentmem_server.store.log import WriteContext, record_operation
+from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+
+DIRECT_EXTRACTOR_VERSION = "direct-api/1"
+
+
+@dataclass(frozen=True)
+class _Names:
+    subject: str
+    object_entity: str | None
+
+
+class WriteService:
+    def __init__(self, runtime: Runtime) -> None:
+        self._rt = runtime
+
+    @property
+    def _thresholds(self) -> EntityThresholds:
+        resolution = self._rt.settings.resolution
+        return EntityThresholds(
+            trigram=resolution.entity_trigram_threshold, embedding=resolution.entity_embedding_threshold
+        )
+
+    def register_predicate(self, project: Project, data: PredicateInput, ctx: WriteContext) -> PredicateView:
+        name = predicate_store.predicate_name(data.name)
+        vectors = self._rt.embed_many([predicate_text(name, data.description)])
+        with self._rt.db.transaction() as conn:
+            existing = predicate_store.get_predicate(conn, project.id, name)
+            if existing is not None:
+                if (
+                    existing.cardinality is data.cardinality
+                    and existing.description == data.description
+                    and (existing.ttl_seconds == data.ttl_seconds)
+                ):
+                    return existing
+                return predicate_store.update_predicate(
+                    conn,
+                    project_id=project.id,
+                    name=name,
+                    cardinality=data.cardinality,
+                    ttl_seconds=data.ttl_seconds,
+                    clear_ttl=data.ttl_seconds is None,
+                    description=data.description,
+                )
+            view = predicate_store.register_predicate(
+                conn,
+                project_id=project.id,
+                name=name,
+                cardinality=data.cardinality,
+                ttl_seconds=data.ttl_seconds,
+                description=data.description,
+                origin=PredicateOrigin.DECLARED,
+                model=self._rt.embedder.model_id,
+                vector=vectors[predicate_text(name, data.description)],
+            )
+            record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=None,
+                kind=OperationKind.PREDICATE.value,
+                rule=f"predicate: {name} declared {data.cardinality.value}",
+                ctx=ctx,
+                payload={"predicate": name},
+            )
+            return view
+
+    def update_predicate(self, project: Project, name: str, patch: PredicatePatch, ctx: WriteContext) -> PredicateView:
+        clean = predicate_store.predicate_name(name)
+        with self._rt.db.transaction() as conn:
+            view = predicate_store.update_predicate(
+                conn,
+                project_id=project.id,
+                name=clean,
+                cardinality=patch.cardinality,
+                ttl_seconds=patch.ttl_seconds,
+                clear_ttl=patch.clear_ttl,
+                description=patch.description,
+            )
+            record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=None,
+                kind=OperationKind.PREDICATE.value,
+                rule=f"predicate: {clean} updated",
+                ctx=ctx,
+                payload={"predicate": clean},
+            )
+            return view
+
+    def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
+        name = predicate_store.predicate_name(data.predicate)
+        names = self._lookup_names(project, scope, data)
+        texts = [names.subject, predicate_text(name, "")]
+        if data.statement is not None:
+            texts.append(data.statement)
+        if names.object_entity is not None:
+            texts.append(names.object_entity)
+        vectors = self._rt.embed_many(texts)
+        model = self._rt.embedder.model_id
+        with self._rt.db.transaction() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=True)
+            visible = visible_scope_ids(conn, scope_id)
+            predicate = self._ensure_predicate(
+                conn, project, name, data.cardinality, vectors[predicate_text(name, "")], ctx
+            )
+            subject = self._subject(conn, scope_id, visible, data, names, vectors)
+            obj = self._object(conn, scope_id, visible, data.object, names, vectors) if data.object else None
+            statement = data.statement or _default_statement(
+                subject.name, name, _resolved_display(obj), negate=data.negate
+            )
+            statement_vector = vectors.get(statement) or self._rt.embedder.embed([statement])[0]
+            episode = store_episode(
+                conn,
+                scope_id=scope_id,
+                kind=data.source_kind,
+                author=data.author,
+                run_id=ctx.run_id,
+                step=ctx.step,
+                content=data.source_text or statement,
+                metadata={"origin": "fact_api"},
+                occurred_at=None,
+            )
+            claim = ResolvedClaim(
+                subject=subject,
+                predicate=predicate,
+                obj=obj,
+                statement=statement,
+                confidence=data.confidence,
+                trust=self._rt.trust_for(data.source_kind),
+                valid_from=ensure_aware(data.valid_from) if data.valid_from else None,
+                precision=data.valid_from_precision
+                or (TimePrecision.EXACT if data.valid_from else TimePrecision.UNKNOWN),
+                observed_at=episode.occurred_at,
+                polarity=Polarity.NEGATE if data.negate else Polarity.ASSERT,
+                replaces_key=None,
+                target_fact_id=None,
+                embedding=statement_vector,
+            )
+            change = apply_claim(
+                conn,
+                project_id=project.id,
+                scope_id=scope_id,
+                claim=claim,
+                source=ClaimSource(episode.id, _whole_span(data.source_text, statement), DIRECT_EXTRACTOR_VERSION),
+                ctx=ctx,
+                model=model,
+            )
+            return WriteResult(
+                episode_id=episode.id,
+                changes=[change],
+                facts=fact_store.get_facts(conn, change.fact_ids),
+            )
+
+    def correct(
+        self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext
+    ) -> WriteResult:
+        with self._rt.db.connection() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=False)
+            target = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, scope_id))
+            object_name = None
+            if data.object.entity_id is not None:
+                object_name = get_entity(conn, data.object.entity_id, visible_scope_ids(conn, scope_id)).name
+            conn.rollback()
+        names = _Names(subject=target.subject.name, object_entity=data.object.entity or object_name)
+        texts = [names.object_entity or "", data.statement or ""]
+        vectors = self._rt.embed_many(texts)
+        with self._rt.db.transaction() as conn:
+            target_scope = target.scope_id
+            visible = visible_scope_ids(conn, target_scope)
+            predicate = predicate_store.require_predicate(conn, project.id, target.predicate)
+            obj = self._object(conn, target_scope, visible, data.object, names, vectors)
+            statement = data.statement or _default_statement(
+                target.subject.name, target.predicate, _resolved_display(obj), negate=False
+            )
+            statement_vector = vectors.get(statement) or self._rt.embedder.embed([statement])[0]
+            episode = store_episode(
+                conn,
+                scope_id=target_scope,
+                kind=data.source_kind,
+                author=data.author,
+                run_id=ctx.run_id,
+                step=ctx.step,
+                content=data.source_text or statement,
+                metadata={"origin": "correction_api", "corrects": str(fact_id)},
+                occurred_at=None,
+            )
+            claim = ResolvedClaim(
+                subject=target.subject,
+                predicate=predicate,
+                obj=obj,
+                statement=statement,
+                confidence=data.confidence,
+                trust=self._rt.trust_for(data.source_kind) + self._rt.settings.resolution.correction_trust_bonus,
+                valid_from=ensure_aware(data.valid_from) if data.valid_from else None,
+                precision=data.valid_from_precision
+                or (TimePrecision.EXACT if data.valid_from else TimePrecision.UNKNOWN),
+                observed_at=episode.occurred_at,
+                polarity=Polarity.ASSERT,
+                replaces_key=None,
+                target_fact_id=self._current_version(conn, target.lineage_id, fact_id),
+                embedding=statement_vector,
+            )
+            change = apply_claim(
+                conn,
+                project_id=project.id,
+                scope_id=target_scope,
+                claim=claim,
+                source=ClaimSource(episode.id, _whole_span(data.source_text, statement), DIRECT_EXTRACTOR_VERSION),
+                ctx=ctx,
+                model=self._rt.embedder.model_id,
+            )
+            return WriteResult(
+                episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)
+            )
+
+    def retract(
+        self, project: Project, scope: ScopeRef, fact_id: UUID, data: RetractionInput, ctx: WriteContext
+    ) -> WriteResult:
+        with self._rt.db.transaction() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=False)
+            target = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, scope_id))
+            predicate = predicate_store.require_predicate(conn, project.id, target.predicate)
+            content = data.source_text or f"Retracted: {target.statement}"
+            episode = store_episode(
+                conn,
+                scope_id=target.scope_id,
+                kind=data.source_kind,
+                author=data.author,
+                run_id=ctx.run_id,
+                step=ctx.step,
+                content=content,
+                metadata={"origin": "retraction_api", "retracts": str(fact_id), "reason": data.reason},
+                occurred_at=None,
+            )
+            claim = ResolvedClaim(
+                subject=target.subject,
+                predicate=predicate,
+                obj=None,
+                statement=target.statement,
+                confidence=1.0,
+                trust=self._rt.trust_for(data.source_kind) + self._rt.settings.resolution.correction_trust_bonus,
+                valid_from=None,
+                precision=TimePrecision.UNKNOWN,
+                observed_at=episode.occurred_at,
+                polarity=Polarity.ASSERT,
+                replaces_key=None,
+                target_fact_id=self._current_version(conn, target.lineage_id, fact_id),
+                embedding=[],
+            )
+            change = apply_claim(
+                conn,
+                project_id=project.id,
+                scope_id=target.scope_id,
+                claim=claim,
+                source=ClaimSource(episode.id, None, DIRECT_EXTRACTOR_VERSION),
+                ctx=ctx,
+                model=self._rt.embedder.model_id,
+            )
+            return WriteResult(
+                episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)
+            )
+
+    def _current_version(self, conn: Connection, lineage_id: UUID, requested: UUID) -> UUID:
+        row = conn.execute(
+            "SELECT id FROM facts WHERE lineage_id = %s AND superseded_at IS NULL AND status <> 'retracted' "
+            "ORDER BY recorded_at DESC LIMIT 1",
+            (lineage_id,),
+        ).fetchone()
+        if row is None:
+            raise ConflictError(f"fact {requested} has no current version to change; it was already retracted")
+        current: UUID = row["id"]
+        return current
+
+    def _lookup_names(self, project: Project, scope: ScopeRef, data: FactInput) -> _Names:
+        subject = data.subject
+        object_entity = data.object.entity if data.object is not None else None
+        needs_subject = subject is None and data.subject_id is not None
+        needs_object = data.object is not None and data.object.entity_id is not None
+        if needs_subject or needs_object:
+            with self._rt.db.connection() as conn:
+                scope_id = resolve_scope(conn, project, scope, create=False)
+                visible = visible_scope_ids(conn, scope_id)
+                if needs_subject and data.subject_id is not None:
+                    subject = get_entity(conn, data.subject_id, visible).name
+                if needs_object and data.object is not None and data.object.entity_id is not None:
+                    object_entity = get_entity(conn, data.object.entity_id, visible).name
+                conn.rollback()
+        if subject is None:
+            raise ValidationFailedError("subject is required")
+        return _Names(subject=subject, object_entity=object_entity)
+
+    def _ensure_predicate(
+        self,
+        conn: Connection,
+        project: Project,
+        name: str,
+        cardinality: Cardinality | None,
+        vector: Sequence[float],
+        ctx: WriteContext,
+    ) -> PredicateView:
+        existing = predicate_store.get_predicate(conn, project.id, name)
+        if existing is not None:
+            if cardinality is not None and cardinality is not existing.cardinality:
+                raise ConflictError(
+                    f"predicate {name!r} is {existing.cardinality.value}-valued; update the registry to change it"
+                )
+            return existing
+        if cardinality is None:
+            raise ValidationFailedError(
+                f"predicate {name!r} is not registered; register it or pass cardinality with the fact"
+            )
+        view = predicate_store.register_predicate(
+            conn,
+            project_id=project.id,
+            name=name,
+            cardinality=cardinality,
+            ttl_seconds=None,
+            description="",
+            origin=PredicateOrigin.DECLARED,
+            model=self._rt.embedder.model_id,
+            vector=vector,
+        )
+        record_operation(
+            conn,
+            project_id=project.id,
+            scope_id=None,
+            kind=OperationKind.PREDICATE.value,
+            rule=f"predicate: {name} declared {cardinality.value}",
+            ctx=ctx,
+            payload={"predicate": name},
+        )
+        return view
+
+    def _subject(
+        self,
+        conn: Connection,
+        scope_id: UUID,
+        visible: Sequence[UUID],
+        data: FactInput,
+        names: _Names,
+        vectors: dict[str, Sequence[float]],
+    ) -> EntityRef:
+        if data.subject_id is not None:
+            return get_entity(conn, data.subject_id, visible)
+        return resolve_or_create_entity(
+            conn,
+            write_scope=scope_id,
+            visible=visible,
+            name=names.subject,
+            entity_type=data.subject_type,
+            model=self._rt.embedder.model_id,
+            vector=vectors[names.subject],
+            thresholds=self._thresholds,
+        ).entity
+
+    def _object(
+        self,
+        conn: Connection,
+        scope_id: UUID,
+        visible: Sequence[UUID],
+        obj: ObjectInput,
+        names: _Names,
+        vectors: dict[str, Sequence[float]],
+    ) -> ResolvedObject:
+        if obj.entity_id is not None:
+            return ResolvedObject(ValueType.ENTITY, get_entity(conn, obj.entity_id, visible), None)
+        if obj.entity is not None and names.object_entity is not None:
+            entity = resolve_or_create_entity(
+                conn,
+                write_scope=scope_id,
+                visible=visible,
+                name=names.object_entity,
+                entity_type=obj.entity_type,
+                model=self._rt.embedder.model_id,
+                vector=vectors[names.object_entity],
+                thresholds=self._thresholds,
+            ).entity
+            return ResolvedObject(ValueType.ENTITY, entity, None)
+        value_type = obj.value_type or infer_value_type(obj.value)
+        return ResolvedObject(value_type, None, coerce_value(obj.value, value_type))
+
+
+def _default_statement(subject: str, predicate: str, obj: str, *, negate: bool) -> str:
+    words = predicate.replace("_", " ")
+    if negate:
+        return f"{subject} {words} {obj} (no longer true)".strip()
+    return f"{subject} {words} {obj}".strip()
+
+
+def _whole_span(source_text: str | None, statement: str) -> tuple[int, int] | None:
+    text = source_text or statement
+    return (0, len(text)) if text else None
+
+
+def _resolved_display(obj: ResolvedObject | None) -> str:
+    if obj is None:
+        return ""
+    if obj.entity is not None:
+        return obj.entity.name
+    if obj.value is None:
+        return ""
+    return display_value(obj.value_type, obj.value)

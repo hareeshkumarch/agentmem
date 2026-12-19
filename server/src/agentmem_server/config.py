@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from agentmem_server.domain.enums import EpisodeKind
+
+
+class EmbeddingSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_EMBEDDING_", extra="ignore")
+
+    provider: Literal["fastembed", "openai_compatible", "hashing"] = "fastembed"
+    model: str = "BAAI/bge-small-en-v1.5"
+    dimensions: int | None = None
+    base_url: str = "https://api.openai.com/v1"
+    api_key: SecretStr | None = None
+    timeout_seconds: float = 30.0
+    hashing_dimensions: int = 512
+    hashing_ngram_sizes: tuple[int, ...] = (3, 4, 5)
+
+
+class ExtractionSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_EXTRACTION_", extra="ignore")
+
+    provider: Literal["none", "anthropic", "openai_compatible"] = "none"
+    model: str = "claude-opus-5-5"
+    effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None
+    server_fallbacks: bool = True
+    base_url: str = ""
+    api_key: SecretStr | None = None
+    timeout_seconds: float = 60.0
+    max_retries: int = 2
+    max_output_tokens: int = 4096
+    related_fact_limit: int = 20
+    min_confidence: float = 0.5
+    new_predicate_cardinality: Literal["model", "one", "many"] = "model"
+
+
+class ResolutionSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RESOLUTION_", extra="ignore")
+
+    entity_trigram_threshold: float = 0.6
+    entity_embedding_threshold: float = 0.88
+    predicate_embedding_threshold: float = 0.9
+    trust_levels: dict[EpisodeKind, int] = Field(
+        default_factory=lambda: {
+            EpisodeKind.MANUAL: 4,
+            EpisodeKind.USER_MESSAGE: 3,
+            EpisodeKind.TOOL_RESULT: 2,
+            EpisodeKind.DOCUMENT: 2,
+            EpisodeKind.AGENT_MESSAGE: 1,
+        }
+    )
+    correction_trust_bonus: int = 1
+
+
+class RetrievalSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RETRIEVAL_", extra="ignore")
+
+    candidate_pool: int = 50
+    rrf_k: int = 60
+    confidence_weight: float = 0.005
+    recency_weight: float = 0.005
+    recency_half_life_days: float = 30.0
+    entity_match_threshold: float = 0.6
+    change_note_window_days: float = 30.0
+    default_k: int = 10
+    max_k: int = 200
+    token_counter: str = "tiktoken:o200k_base"
+    expire_on_read: bool = True
+
+
+class EraseSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_ERASE_", extra="ignore")
+
+    vector_probe_threshold: float = 0.97
+    redaction_fill: str = Field(default="\u2588", min_length=1, max_length=1)
+    min_probe_length: int = 3
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_", env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql://agentmem:agentmem@localhost:5432/agentmem"
+    pool_min_size: int = 1
+    pool_max_size: int = 10
+    statement_timeout_ms: int = 30_000
+    cors_origins: list[str] = Field(default_factory=list)
+    embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
+    extraction: ExtractionSettings = Field(default_factory=ExtractionSettings)
+    resolution: ResolutionSettings = Field(default_factory=ResolutionSettings)
+    retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
+    erase: EraseSettings = Field(default_factory=EraseSettings)
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

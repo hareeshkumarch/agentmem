@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import hashlib
+from datetime import UTC, date, datetime
+from typing import Any
+
+from agentmem_server.domain.enums import ValueType
+from agentmem_server.domain.errors import ValidationFailedError
+
+ScalarValue = str | float | bool
+
+
+def normalize_text(value: str) -> str:
+    return " ".join(value.casefold().split())
+
+
+def normalize_identifier(value: str) -> str:
+    pieces: list[str] = []
+    current: list[str] = []
+    for char in value.strip().casefold():
+        if char.isalnum():
+            current.append(char)
+        elif current:
+            pieces.append("".join(current))
+            current = []
+    if current:
+        pieces.append("".join(current))
+    return "_".join(pieces)
+
+
+def content_hash(*parts: str | None) -> str:
+    digest = hashlib.sha256()
+    for part in parts:
+        encoded = (part or "").encode("utf-8")
+        digest.update(len(encoded).to_bytes(8, "big"))
+        digest.update(encoded)
+    return digest.hexdigest()
+
+
+def stable_lock_key(*parts: str) -> int:
+    digest = hashlib.blake2b("\x1f".join(parts).encode("utf-8"), digest_size=8).digest()
+    return int.from_bytes(digest, "big", signed=True)
+
+
+def ensure_aware(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        raise ValidationFailedError("timestamps must include a timezone offset")
+    return value.astimezone(UTC)
+
+
+def parse_date_value(raw: str) -> date:
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        try:
+            return datetime.fromisoformat(raw.strip()).date()
+        except ValueError as exc:
+            raise ValidationFailedError(f"not an ISO 8601 date: {raw!r}") from exc
+
+
+def coerce_value(raw: Any, value_type: ValueType) -> ScalarValue:
+    if value_type is ValueType.ENTITY:
+        raise ValidationFailedError("entity objects are not scalar values")
+    if value_type is ValueType.BOOLEAN:
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str) and normalize_text(raw) in {"true", "false"}:
+            return normalize_text(raw) == "true"
+        raise ValidationFailedError(f"not a boolean: {raw!r}")
+    if value_type is ValueType.NUMBER:
+        if isinstance(raw, bool):
+            raise ValidationFailedError("a boolean is not a number")
+        if isinstance(raw, int | float):
+            return float(raw)
+        if isinstance(raw, str):
+            try:
+                return float(raw.strip())
+            except ValueError as exc:
+                raise ValidationFailedError(f"not a number: {raw!r}") from exc
+        raise ValidationFailedError(f"not a number: {raw!r}")
+    if value_type is ValueType.DATE:
+        if not isinstance(raw, str):
+            raise ValidationFailedError(f"dates must be ISO 8601 strings: {raw!r}")
+        return parse_date_value(raw).isoformat()
+    if not isinstance(raw, str):
+        raise ValidationFailedError(f"not a string: {raw!r}")
+    stripped = raw.strip()
+    if not stripped:
+        raise ValidationFailedError("string values cannot be empty")
+    return stripped
+
+
+def infer_value_type(raw: Any) -> ValueType:
+    if isinstance(raw, bool):
+        return ValueType.BOOLEAN
+    if isinstance(raw, int | float):
+        return ValueType.NUMBER
+    return ValueType.STRING
+
+
+def value_key(value_type: ValueType, value: ScalarValue) -> tuple[str, str]:
+    if value_type is ValueType.STRING and isinstance(value, str):
+        return (value_type.value, normalize_text(value))
+    if value_type is ValueType.NUMBER and isinstance(value, float):
+        return (value_type.value, repr(value))
+    if value_type is ValueType.BOOLEAN:
+        return (value_type.value, "true" if value else "false")
+    return (value_type.value, str(value))
+
+
+def entity_key(entity_id: object) -> tuple[str, str]:
+    return (ValueType.ENTITY.value, str(entity_id))
+
+
+def display_value(value_type: ValueType, value: ScalarValue) -> str:
+    if value_type is ValueType.BOOLEAN:
+        return "yes" if value else "no"
+    if value_type is ValueType.NUMBER and isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value)

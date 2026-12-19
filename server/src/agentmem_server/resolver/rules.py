@@ -1,0 +1,325 @@
+from __future__ import annotations
+
+from collections.abc import Hashable, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from uuid import UUID
+
+from agentmem_server.domain.enums import Cardinality, EndReason, FactStatus, Polarity
+
+ObjectKey = Hashable
+
+
+@dataclass(frozen=True)
+class ExistingFact:
+    id: UUID
+    object_key: ObjectKey
+    trust: int
+    confidence: float
+    status: FactStatus
+    valid_from: datetime | None
+    valid_to: datetime | None
+
+
+@dataclass(frozen=True)
+class Candidate:
+    object_key: ObjectKey | None
+    trust: int
+    confidence: float
+    valid_from: datetime | None
+    observed_at: datetime
+    polarity: Polarity = Polarity.ASSERT
+    replaces_key: ObjectKey | None = None
+    target_fact_id: UUID | None = None
+
+
+@dataclass(frozen=True)
+class Reinforce:
+    fact_id: UUID
+    confidence: float
+
+
+@dataclass(frozen=True)
+class Insert:
+    status: FactStatus
+    valid_from: datetime | None
+    valid_to: datetime | None
+    from_observed_time: bool
+
+
+@dataclass(frozen=True)
+class CloseVersion:
+    fact_id: UUID
+    valid_to: datetime
+    reason: EndReason
+
+
+@dataclass(frozen=True)
+class Retract:
+    fact_id: UUID
+
+
+Action = Reinforce | Insert | CloseVersion | Retract
+
+
+@dataclass(frozen=True)
+class Decision:
+    rule: str
+    explanation: str
+    actions: tuple[Action, ...] = field(default_factory=tuple)
+
+    @property
+    def is_noop(self) -> bool:
+        return not self.actions
+
+
+class ResolutionError(ValueError):
+    pass
+
+
+def combine_confidence(current: float, incoming: float) -> float:
+    return 1.0 - (1.0 - current) * (1.0 - incoming)
+
+
+def covers(fact: ExistingFact, instant: datetime) -> bool:
+    starts_before = fact.valid_from is None or fact.valid_from <= instant
+    ends_after = fact.valid_to is None or instant < fact.valid_to
+    return starts_before and ends_after
+
+
+def _open_ended(facts: Sequence[ExistingFact]) -> list[ExistingFact]:
+    return [fact for fact in facts if fact.valid_to is None]
+
+
+def _matching_row(facts: Sequence[ExistingFact], key: ObjectKey, instant: datetime | None) -> ExistingFact | None:
+    for fact in facts:
+        if fact.object_key != key:
+            continue
+        if instant is None and fact.valid_to is None:
+            return fact
+        if instant is not None and covers(fact, instant):
+            return fact
+    return None
+
+
+def _covering(facts: Sequence[ExistingFact], instant: datetime) -> ExistingFact | None:
+    hits = [fact for fact in facts if covers(fact, instant)]
+    if len(hits) > 1:
+        raise ResolutionError("more than one asserted single-valued fact covers the same instant")
+    return hits[0] if hits else None
+
+
+def _next_start(facts: Sequence[ExistingFact], instant: datetime) -> datetime | None:
+    starts = [fact.valid_from for fact in facts if fact.valid_from is not None and fact.valid_from > instant]
+    return min(starts) if starts else None
+
+
+def _reinforce(fact: ExistingFact, candidate: Candidate, rule: str, explanation: str) -> Decision:
+    return Decision(
+        rule=rule,
+        explanation=explanation,
+        actions=(Reinforce(fact.id, combine_confidence(fact.confidence, candidate.confidence)),),
+    )
+
+
+def resolve(candidate: Candidate, cardinality: Cardinality, current: Sequence[ExistingFact]) -> Decision:
+    live = [fact for fact in current if fact.status is not FactStatus.RETRACTED]
+    if candidate.target_fact_id is not None:
+        return _resolve_explicit_correction(candidate, cardinality, live)
+    if candidate.polarity is Polarity.NEGATE:
+        return _resolve_negation(candidate, cardinality, live)
+    if candidate.object_key is None:
+        raise ResolutionError("an asserted claim needs an object")
+    if candidate.replaces_key is not None:
+        corrected = _resolve_value_correction(candidate, cardinality, live)
+        if corrected is not None:
+            return corrected
+    if cardinality is Cardinality.MANY:
+        return _resolve_many(candidate, live)
+    return _resolve_one(candidate, live)
+
+
+def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision:
+    asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
+    same = _matching_row(asserted, candidate.object_key, candidate.valid_from)
+    if same is not None:
+        return _reinforce(same, candidate, "reinforce", "the same value is already current")
+    return Decision(
+        rule="add",
+        explanation="many-valued predicate: the new value is stored alongside the others",
+        actions=(Insert(FactStatus.ASSERTED, candidate.valid_from, None, from_observed_time=False),),
+    )
+
+
+def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision:
+    asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
+    contested = [fact for fact in live if fact.status is FactStatus.CONTESTED]
+    same = _matching_row(asserted, candidate.object_key, candidate.valid_from)
+    if same is not None:
+        return _reinforce(same, candidate, "reinforce", "the same value is already current")
+    if not asserted:
+        return Decision(
+            rule="add",
+            explanation="no current value for this single-valued predicate",
+            actions=(Insert(FactStatus.ASSERTED, candidate.valid_from, None, from_observed_time=False),),
+        )
+    instant = candidate.valid_from
+    from_observed = instant is None
+    if instant is None:
+        instant = candidate.observed_at
+    covering = _covering(asserted, instant)
+    if covering is None:
+        next_start = _next_start(asserted, instant)
+        if next_start is None:
+            return Decision(
+                rule="add",
+                explanation="every earlier value had already ended before this one starts",
+                actions=(Insert(FactStatus.ASSERTED, instant, None, from_observed_time=from_observed),),
+            )
+        return Decision(
+            rule="backfill",
+            explanation="the value is dated before the current one, so it is stored as history",
+            actions=(Insert(FactStatus.ASSERTED, instant, next_start, from_observed_time=from_observed),),
+        )
+    if covering.valid_from is not None and covering.valid_from == instant:
+        if candidate.trust > covering.trust:
+            return Decision(
+                rule="override",
+                explanation="a more trusted source gives a different value for the same period",
+                actions=(
+                    Retract(covering.id),
+                    Insert(FactStatus.ASSERTED, instant, covering.valid_to, from_observed_time=from_observed),
+                ),
+            )
+        return _hold(candidate, contested, instant, covering.valid_to, from_observed)
+    if candidate.trust < covering.trust:
+        return _hold(candidate, contested, instant, covering.valid_to, from_observed)
+    rule = "supersede" if covering.valid_to is None else "backfill"
+    explanation = (
+        "single-valued predicate: the new value replaces the current one from its start time"
+        if covering.valid_to is None
+        else "the value changed inside an already closed period, so that period is split"
+    )
+    return Decision(
+        rule=rule,
+        explanation=explanation,
+        actions=(
+            CloseVersion(covering.id, instant, EndReason.SUPERSEDED),
+            Insert(FactStatus.ASSERTED, instant, covering.valid_to, from_observed_time=from_observed),
+        ),
+    )
+
+
+def _hold(
+    candidate: Candidate,
+    contested: Sequence[ExistingFact],
+    instant: datetime,
+    valid_to: datetime | None,
+    from_observed: bool,
+) -> Decision:
+    already = _matching_row(contested, candidate.object_key, instant)
+    if already is not None:
+        return _reinforce(already, candidate, "reinforce_contested", "the same contested value was seen again")
+    return Decision(
+        rule="hold",
+        explanation="a less trusted source disagrees with the current value, so it is kept as contested",
+        actions=(Insert(FactStatus.CONTESTED, instant, valid_to, from_observed_time=from_observed),),
+    )
+
+
+def _resolve_negation(candidate: Candidate, cardinality: Cardinality, live: Sequence[ExistingFact]) -> Decision:
+    instant = candidate.valid_from if candidate.valid_from is not None else candidate.observed_at
+    asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
+    targets = [
+        fact
+        for fact in asserted
+        if covers(fact, instant) and (candidate.object_key is None or fact.object_key == candidate.object_key)
+    ]
+    if cardinality is Cardinality.ONE and candidate.object_key is None:
+        targets = targets[:1]
+    if not targets:
+        return Decision(rule="negate_unmatched", explanation="nothing current matches the negated claim")
+    allowed = [fact for fact in targets if candidate.trust >= fact.trust]
+    if not allowed:
+        return Decision(
+            rule="negate_held",
+            explanation="the negation comes from a less trusted source than the current value",
+        )
+    actions: list[Action] = []
+    for fact in allowed:
+        if fact.valid_from is not None and fact.valid_from >= instant:
+            actions.append(Retract(fact.id))
+        else:
+            actions.append(CloseVersion(fact.id, instant, EndReason.NEGATED))
+    return Decision(rule="close", explanation="the claim stopped being true", actions=tuple(actions))
+
+
+def _resolve_value_correction(
+    candidate: Candidate, cardinality: Cardinality, live: Sequence[ExistingFact]
+) -> Decision | None:
+    asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
+    wrong = [fact for fact in asserted if fact.object_key == candidate.replaces_key]
+    if cardinality is Cardinality.ONE:
+        instant = candidate.valid_from
+        if instant is not None:
+            wrong = [fact for fact in wrong if covers(fact, instant)]
+        else:
+            wrong = [fact for fact in wrong if fact.valid_to is None] or wrong
+    if not wrong:
+        return None
+    target = max(wrong, key=lambda fact: (fact.valid_from is not None, fact.valid_from or candidate.observed_at))
+    if candidate.trust < target.trust:
+        return None
+    return _correction_actions(candidate, target, cardinality, asserted)
+
+
+def _resolve_explicit_correction(
+    candidate: Candidate, cardinality: Cardinality, live: Sequence[ExistingFact]
+) -> Decision:
+    target = next((fact for fact in live if fact.id == candidate.target_fact_id), None)
+    if target is None:
+        raise ResolutionError("the fact to correct is not a current belief")
+    if candidate.object_key is None:
+        return Decision(rule="retract", explanation="the fact was never true", actions=(Retract(target.id),))
+    asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
+    return _correction_actions(candidate, target, cardinality, asserted)
+
+
+def _correction_actions(
+    candidate: Candidate, target: ExistingFact, cardinality: Cardinality, asserted: Sequence[ExistingFact]
+) -> Decision:
+    start = candidate.valid_from if candidate.valid_from is not None else target.valid_from
+    end = target.valid_to
+    others = [fact for fact in asserted if fact.id != target.id]
+    if cardinality is Cardinality.ONE and others:
+        if start is not None:
+            blocking = _covering(others, start)
+            if blocking is not None:
+                raise ResolutionError("the corrected value would overlap another current value")
+            next_start = _next_start(others, start)
+            if next_start is not None and (end is None or next_start < end):
+                end = next_start
+        elif any(fact.valid_from is None or (end is not None and fact.valid_from < end) for fact in others):
+            raise ResolutionError("the corrected value has no start time and would overlap another value")
+    same = next(
+        (
+            fact
+            for fact in others
+            if fact.object_key == candidate.object_key and fact.valid_from == start and fact.valid_to == end
+        ),
+        None,
+    )
+    if same is not None:
+        return Decision(
+            rule="correct",
+            explanation="the wrong fact was retracted and the right value was already stored",
+            actions=(
+                Retract(target.id),
+                Reinforce(same.id, combine_confidence(same.confidence, candidate.confidence)),
+            ),
+        )
+    return Decision(
+        rule="correct",
+        explanation="the wrong fact was retracted and replaced for the same period",
+        actions=(Retract(target.id), Insert(FactStatus.ASSERTED, start, end, from_observed_time=False)),
+    )

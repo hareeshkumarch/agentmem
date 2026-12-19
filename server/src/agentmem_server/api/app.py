@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from agentmem_server.api.deps import Services
+from agentmem_server.api.routes import admin, inspect, memory
+from agentmem_server.config import Settings, get_settings
+from agentmem_server.db.pool import Database
+from agentmem_server.domain.errors import AgentMemError
+from agentmem_server.embeddings.factory import build_embedder
+from agentmem_server.extraction.factory import build_extractor
+from agentmem_server.retrieval.tokens import build_counter
+from agentmem_server.services.runtime import Runtime
+
+logger = logging.getLogger("agentmem")
+
+
+def build_runtime(settings: Settings) -> Runtime:
+    return Runtime(
+        db=Database(settings),
+        settings=settings,
+        embedder=build_embedder(settings.embedding),
+        extractor=build_extractor(settings.extraction),
+        counter=build_counter(settings.retrieval.token_counter),
+    )
+
+
+def create_app(runtime: Runtime | None = None) -> FastAPI:
+    active = runtime or build_runtime(get_settings())
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        active.db.open()
+        app.state.services = Services(active)
+        try:
+            yield
+        finally:
+            active.db.close()
+
+    app = FastAPI(title="agentmem", version="0.1.0", lifespan=lifespan)
+    if active.settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=active.settings.cors_origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
+
+    @app.exception_handler(AgentMemError)
+    async def handle_domain_error(request: Request, exc: AgentMemError) -> JSONResponse:
+        if exc.status_code >= 500:
+            logger.warning("request to %s failed: %s", request.url.path, exc.code)
+        return JSONResponse(status_code=exc.status_code, content={"error": {"code": exc.code, "message": str(exc)}})
+
+    @app.get("/health")
+    def health() -> dict[str, str]:
+        with active.db.connection() as conn:
+            conn.execute("SELECT 1")
+            conn.rollback()
+        return {"status": "ok"}
+
+    app.include_router(memory.router)
+    app.include_router(inspect.router)
+    app.include_router(admin.router)
+    return app

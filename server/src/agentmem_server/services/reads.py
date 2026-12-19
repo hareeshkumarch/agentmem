@@ -1,0 +1,145 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from pydantic import Field
+
+from agentmem_server.domain.models import FactView, Model, ScopeRef, TimeFilter
+from agentmem_server.domain.values import ensure_aware
+from agentmem_server.retrieval.packing import fact_line, pack
+from agentmem_server.retrieval.search import SearchHit, predecessors, search_facts
+from agentmem_server.services.expiry import sweep_expired
+from agentmem_server.services.runtime import Runtime
+from agentmem_server.store import facts as fact_store
+from agentmem_server.store.log import WriteContext, record_read
+from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+
+
+class SearchRequest(Model):
+    query: str = Field(min_length=1, max_length=10_000)
+    time: TimeFilter = Field(default_factory=TimeFilter)
+    k: int | None = Field(default=None, ge=1)
+
+
+class SearchResponse(Model):
+    hits: list[SearchHit]
+    read_id: str
+
+
+class ContextRequest(Model):
+    query: str = Field(min_length=1, max_length=10_000)
+    time: TimeFilter = Field(default_factory=TimeFilter)
+    token_budget: int = Field(ge=1, le=200_000)
+    k: int | None = Field(default=None, ge=1)
+
+
+class ContextResponse(Model):
+    text: str
+    tokens: int
+    token_counter: str
+    facts: list[FactView]
+    omitted: int
+    read_id: str
+
+
+def _normalized(time: TimeFilter) -> TimeFilter:
+    return TimeFilter(
+        as_of=ensure_aware(time.as_of) if time.as_of else None,
+        known_at=ensure_aware(time.known_at) if time.known_at else None,
+        include_history=time.include_history,
+    )
+
+
+class ReadService:
+    def __init__(self, runtime: Runtime) -> None:
+        self._rt = runtime
+
+    def _k(self, requested: int | None) -> int:
+        settings = self._rt.settings.retrieval
+        return min(requested or settings.default_k, settings.max_k)
+
+    def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
+        time = _normalized(request.time)
+        vector = self._rt.embedder.embed([request.query])[0]
+        with self._rt.db.transaction() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=True)
+            visible = visible_scope_ids(conn, scope_id)
+            if self._rt.settings.retrieval.expire_on_read:
+                sweep_expired(conn, project.id, visible, ctx)
+            hits = search_facts(
+                conn,
+                visible=visible,
+                query=request.query,
+                time=time,
+                k=self._k(request.k),
+                model=self._rt.embedder.model_id,
+                vector=vector,
+                settings=self._rt.settings.retrieval,
+                reference_time=time.as_of or time.known_at or datetime.now(UTC),
+            )
+            read_id = record_read(
+                conn,
+                project_id=project.id,
+                scope_id=scope_id,
+                ctx=ctx,
+                query=request.query,
+                as_of=time.as_of,
+                known_at=time.known_at,
+                fact_ids=[hit.fact.id for hit in hits],
+            )
+            return SearchResponse(hits=hits, read_id=str(read_id))
+
+    def context(self, project: Project, scope: ScopeRef, request: ContextRequest, ctx: WriteContext) -> ContextResponse:
+        time = _normalized(request.time)
+        vector = self._rt.embedder.embed([request.query])[0]
+        retrieval = self._rt.settings.retrieval
+        reference = time.as_of or time.known_at or datetime.now(UTC)
+        with self._rt.db.transaction() as conn:
+            scope_id = resolve_scope(conn, project, scope, create=True)
+            visible = visible_scope_ids(conn, scope_id)
+            if retrieval.expire_on_read:
+                sweep_expired(conn, project.id, visible, ctx)
+            hits = search_facts(
+                conn,
+                visible=visible,
+                query=request.query,
+                time=time,
+                k=self._k(request.k or retrieval.max_k),
+                model=self._rt.embedder.model_id,
+                vector=vector,
+                settings=retrieval,
+                reference_time=reference,
+            )
+            facts = [hit.fact for hit in hits]
+            previous = predecessors(conn, facts, time)
+            lines = {
+                fact.id: fact_line(
+                    fact,
+                    fact_store.fact_sources(conn, fact.id),
+                    previous.get(fact.id),
+                    reference,
+                    retrieval.change_note_window_days,
+                )
+                for fact in facts
+            }
+            header = f"Memory as of {reference.date().isoformat()}:"
+            packed = pack(facts, lines, header=header, budget=request.token_budget, counter=self._rt.counter)
+            chosen = [fact for fact in facts if fact.id in set(packed.fact_ids)]
+            read_id = record_read(
+                conn,
+                project_id=project.id,
+                scope_id=scope_id,
+                ctx=ctx,
+                query=request.query,
+                as_of=time.as_of,
+                known_at=time.known_at,
+                fact_ids=packed.fact_ids,
+            )
+            return ContextResponse(
+                text=packed.text,
+                tokens=packed.tokens,
+                token_counter=self._rt.counter.name,
+                facts=chosen,
+                omitted=packed.omitted,
+                read_id=str(read_id),
+            )

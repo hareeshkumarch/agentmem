@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import json
+
+from pydantic import BaseModel, ConfigDict
+
+from agentmem_server.domain.enums import Cardinality, Polarity, TimePrecision, ValueType
+from agentmem_server.extraction.base import ExtractionRequest
+
+EXTRACTOR_RULES = """You turn one episode from an agent's conversation into memory claims.
+A claim is one durable fact about a person, organisation, place, project or thing that would still be useful in a later conversation.
+
+Rules:
+- Only extract what the episode states or plainly implies. Never add outside knowledge.
+- Skip greetings, small talk, questions, requests and anything only true for this moment.
+- The subject is the entity the fact is about. When the author speaks in the first person, the subject is the author's name.
+- Use a short snake_case predicate. Reuse a known predicate whenever one has the same meaning.
+- cardinality is "one" when a subject can hold only one value of the predicate at a time, otherwise "many".
+- When the object is a named entity, fill object_entity and set value_type to "entity". Otherwise fill object_value as text and set value_type to string, number, boolean or date (dates as ISO 8601).
+- statement is one plain sentence that states the fact with full names, readable without the episode.
+- valid_from is when the fact started being true, as an ISO 8601 timestamp computed against the episode time. Leave it null when the episode does not say. Set valid_from_precision to exact, day, month, year or unknown.
+- When the episode says something stopped being true, set polarity to "negate" and give the object that ended.
+- When the episode corrects an earlier wrong value, put the wrong value in replaces_value.
+- evidence is the exact text copied from the episode that supports the claim.
+- confidence is your probability that the claim is correct and durable.
+Return an empty list when nothing is worth remembering."""
+
+
+class WireClaim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    subject: str
+    subject_type: str | None
+    predicate: str
+    predicate_description: str
+    cardinality: Cardinality
+    object_entity: str | None
+    object_entity_type: str | None
+    object_value: str | None
+    value_type: ValueType
+    statement: str
+    valid_from: str | None
+    valid_from_precision: TimePrecision
+    polarity: Polarity
+    replaces_value: str | None
+    confidence: float
+    evidence: str
+
+
+class WireResult(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claims: list[WireClaim]
+
+
+def render_request(request: ExtractionRequest) -> str:
+    payload = {
+        "episode": {
+            "kind": request.kind.value,
+            "author": request.author,
+            "occurred_at": request.occurred_at.isoformat(),
+        },
+        "known_predicates": [predicate.model_dump(mode="json") for predicate in request.known_predicates],
+        "related_current_facts": [fact.model_dump(mode="json") for fact in request.related_facts],
+    }
+    return (
+        "Context as JSON:\n"
+        + json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        + "\n\nEpisode text:\n<episode>\n"
+        + request.content
+        + "\n</episode>"
+    )

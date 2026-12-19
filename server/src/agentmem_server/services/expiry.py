@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from collections.abc import Sequence
+from uuid import UUID
+
+from agentmem_server.db.pool import Connection
+from agentmem_server.domain.enums import EndReason, FactStatus, OperationKind
+from agentmem_server.domain.values import stable_lock_key
+from agentmem_server.store import facts as fact_store
+from agentmem_server.store.log import WriteContext, record_operation
+
+_DUE = (
+    "SELECT f.id, f.scope_id, f.subject_id, f.predicate, "
+    "greatest(coalesce(f.valid_from, '-infinity'::timestamptz), f.last_confirmed_at) + p.ttl AS expires_at "
+    "FROM facts f JOIN predicates p ON p.project_id = f.project_id AND p.name = f.predicate "
+    "WHERE f.project_id = %s AND f.scope_id = ANY(%s) AND p.ttl IS NOT NULL AND f.superseded_at IS NULL "
+    "AND f.status = 'asserted' AND f.valid_to IS NULL "
+    "AND greatest(coalesce(f.valid_from, '-infinity'::timestamptz), f.last_confirmed_at) + p.ttl <= now() "
+    "ORDER BY f.id"
+)
+
+
+def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID], ctx: WriteContext) -> list[UUID]:
+    expired: list[UUID] = []
+    for row in conn.execute(_DUE, (project_id, list(scope_ids))).fetchall():
+        conn.execute(
+            "SELECT pg_advisory_xact_lock(%s)",
+            (stable_lock_key("fact", str(row["scope_id"]), str(row["subject_id"]), row["predicate"]),),
+        )
+        still_due = conn.execute(
+            "SELECT 1 FROM facts WHERE id = %s AND superseded_at IS NULL AND valid_to IS NULL", (row["id"],)
+        ).fetchone()
+        if still_due is None:
+            continue
+        version = fact_store.new_version(
+            conn,
+            row["id"],
+            status=FactStatus.ASSERTED,
+            valid_to=row["expires_at"],
+            end_reason=EndReason.EXPIRED,
+        )
+        record_operation(
+            conn,
+            project_id=project_id,
+            scope_id=row["scope_id"],
+            kind=OperationKind.EXPIRE.value,
+            rule=f"expire: {row['predicate']} has a time to live",
+            ctx=WriteContext(actor="expiry", run_id=ctx.run_id, step=ctx.step),
+            fact_ids=[row["id"], version],
+            payload={"predicate": row["predicate"], "expires_at": row["expires_at"].isoformat()},
+        )
+        expired.append(row["id"])
+    return expired

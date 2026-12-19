@@ -1,0 +1,21 @@
+from __future__ import annotations
+
+from agentmem_server.config import EmbeddingSettings
+from agentmem_server.embeddings.base import Embedder
+from agentmem_server.embeddings.fastembed_provider import FastEmbedEmbedder
+from agentmem_server.embeddings.hashing import HashingEmbedder
+from agentmem_server.embeddings.openai_compatible import OpenAICompatibleEmbedder
+
+
+def build_embedder(settings: EmbeddingSettings) -> Embedder:
+    if settings.provider == "hashing":
+        return HashingEmbedder(settings.hashing_dimensions, settings.hashing_ngram_sizes)
+    if settings.provider == "openai_compatible":
+        return OpenAICompatibleEmbedder(
+            base_url=settings.base_url,
+            api_key=settings.api_key.get_secret_value() if settings.api_key else None,
+            model=settings.model,
+            dimensions=settings.dimensions,
+            timeout=settings.timeout_seconds,
+        )
+    return FastEmbedEmbedder(settings.model)

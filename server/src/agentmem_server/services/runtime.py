@@ -1,0 +1,35 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from agentmem_server.config import Settings
+from agentmem_server.db.pool import Database
+from agentmem_server.domain.enums import EpisodeKind
+from agentmem_server.embeddings.base import Embedder
+from agentmem_server.extraction.base import Extractor
+from agentmem_server.retrieval.tokens import TokenCounter
+
+
+@dataclass
+class Runtime:
+    db: Database
+    settings: Settings
+    embedder: Embedder
+    extractor: Extractor | None
+    counter: TokenCounter
+
+    def trust_for(self, kind: EpisodeKind) -> int:
+        return self.settings.resolution.trust_levels[kind]
+
+    def embed_many(self, texts: Iterable[str]) -> dict[str, Sequence[float]]:
+        unique = list(dict.fromkeys(text for text in texts if text))
+        vectors = self.embedder.embed(unique)
+        if len(vectors) != len(unique):
+            raise RuntimeError("embedding provider returned the wrong number of vectors")
+        return dict(zip(unique, vectors, strict=True))
+
+
+def predicate_text(name: str, description: str) -> str:
+    words = name.replace("_", " ")
+    return f"{words}: {description}" if description else words

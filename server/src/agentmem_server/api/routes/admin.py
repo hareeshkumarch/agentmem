@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter
+from pydantic import Field
+
+from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.domain.inputs import PredicateInput, PredicatePatch
+from agentmem_server.domain.models import Model, PredicateView, ScopeRef
+from agentmem_server.services.erase import ErasePreview, EraseReport, EraseRequest
+from agentmem_server.services.expiry import sweep_expired
+from agentmem_server.store.predicates import list_predicates
+from agentmem_server.store.scopes import resolve_scope, subtree_scope_ids
+
+router = APIRouter(prefix="/v1")
+
+
+class EraseBody(EraseRequest):
+    scope: ScopeRef = Field(default_factory=ScopeRef)
+
+
+class ProjectInfo(Model):
+    id: UUID
+    name: str
+    embedding_model: str
+    extraction: str | None
+    token_counter: str
+
+
+class ExpiryResult(Model):
+    expired_fact_ids: list[UUID]
+
+
+def _erase_request(body: EraseBody) -> EraseRequest:
+    return EraseRequest.model_validate(body.model_dump(exclude={"scope"}))
+
+
+@router.get("/project", response_model=ProjectInfo)
+def project_info(services: ServicesDep, project: ProjectDep) -> ProjectInfo:
+    runtime = services.runtime
+    return ProjectInfo(
+        id=project.id,
+        name=project.name,
+        embedding_model=runtime.embedder.model_id,
+        extraction=runtime.extractor.version if runtime.extractor is not None else None,
+        token_counter=runtime.counter.name,
+    )
+
+
+@router.get("/predicates", response_model=list[PredicateView])
+def predicates(services: ServicesDep, project: ProjectDep) -> list[PredicateView]:
+    with services.runtime.db.connection() as conn:
+        result = list_predicates(conn, project.id)
+        conn.rollback()
+    return result
+
+
+@router.post("/predicates", response_model=PredicateView)
+def register(body: PredicateInput, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> PredicateView:
+    return services.writes.register_predicate(project, body, ctx)
+
+
+@router.patch("/predicates/{name}", response_model=PredicateView)
+def update(
+    name: str, body: PredicatePatch, services: ServicesDep, project: ProjectDep, ctx: ContextDep
+) -> PredicateView:
+    return services.writes.update_predicate(project, name, body, ctx)
+
+
+@router.post("/erase/preview", response_model=ErasePreview)
+def erase_preview(body: EraseBody, services: ServicesDep, project: ProjectDep) -> ErasePreview:
+    return services.erase.preview(project, body.scope, _erase_request(body))
+
+
+@router.post("/erase", response_model=EraseReport)
+def erase(body: EraseBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> EraseReport:
+    return services.erase.erase(project, body.scope, _erase_request(body), ctx)
+
+
+@router.get("/erasures/{erasure_id}", response_model=EraseReport)
+def erasure(erasure_id: UUID, services: ServicesDep, project: ProjectDep) -> EraseReport:
+    return services.erase.get_report(project, erasure_id)
+
+
+@router.post("/maintenance/expire", response_model=ExpiryResult)
+def expire(services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep, ctx: ContextDep) -> ExpiryResult:
+    with services.runtime.db.transaction() as conn:
+        scope_ids = subtree_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
+        expired = sweep_expired(conn, project.id, scope_ids, ctx)
+    return ExpiryResult(expired_fact_ids=expired)

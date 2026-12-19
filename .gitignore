@@ -10,3 +10,6 @@ node_modules/
 *.tsbuildinfo
 .env
 benchmark/results/raw/
+inspector/next-env.d.ts
+inspector/playwright-report/
+inspector/test-results/

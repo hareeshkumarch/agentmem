@@ -1,0 +1,42 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { ScopeBar } from "@/components/scope-bar";
+import { useScopeHref } from "@/lib/scope";
+
+const LINKS = [
+  { path: "/", label: "Memory" },
+  { path: "/runs", label: "Runs" },
+  { path: "/log", label: "Change log" },
+  { path: "/erase", label: "Erase" },
+];
+
+export function Nav() {
+  const pathname = usePathname();
+  const href = useScopeHref();
+  return (
+    <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
+      <div className="flex items-center gap-6">
+        <span className="text-sm font-semibold text-slate-900">agentmem inspector</span>
+        <nav className="flex gap-1">
+          {LINKS.map((link) => {
+            const active = link.path === "/" ? pathname === "/" : pathname.startsWith(link.path);
+            return (
+              <Link
+                key={link.path}
+                href={href(link.path)}
+                aria-current={active ? "page" : undefined}
+                className={`rounded px-2 py-1 text-sm ${active ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+              >
+                {link.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+      <ScopeBar />
+    </header>
+  );
+}

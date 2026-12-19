@@ -1,0 +1,60 @@
+import type { Scope } from "@/lib/types";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+type Query = Record<string, string | number | boolean | null | undefined>;
+
+function buildUrl(path: string, query: Query): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined && value !== null && value !== "") params.set(name, String(value));
+  }
+  const suffix = params.toString();
+  return `/api/am/v1/${path}${suffix ? `?${suffix}` : ""}`;
+}
+
+async function decode<T>(response: Response): Promise<T> {
+  const text = await response.text();
+  const payload: unknown = text ? JSON.parse(text) : null;
+  if (!response.ok) {
+    const error = (payload as { error?: { code?: string; message?: string }; detail?: unknown } | null) ?? {};
+    const code = error.error?.code ?? "http_error";
+    const message = error.error?.message ?? (error.detail ? JSON.stringify(error.detail) : response.statusText);
+    throw new ApiError(response.status, code, message);
+  }
+  return payload as T;
+}
+
+export function scopeQuery(scope: Scope): Query {
+  return { user: scope.user, agent: scope.agent, session: scope.session };
+}
+
+export function scopeBody(scope: Scope): Scope {
+  const body: Scope = {};
+  if (scope.user) body.user = scope.user;
+  if (scope.agent) body.agent = scope.agent;
+  if (scope.session) body.session = scope.session;
+  return body;
+}
+
+export async function get<T>(path: string, query: Query = {}): Promise<T> {
+  return decode<T>(await fetch(buildUrl(path, query), { cache: "no-store" }));
+}
+
+export async function post<T>(path: string, body: unknown): Promise<T> {
+  return decode<T>(
+    await fetch(buildUrl(path, {}), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}

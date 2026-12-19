@@ -148,24 +148,16 @@ def queries(rng: random.Random, people: int, count: int) -> list[str]:
 
 
 def measure_reads(reads: ReadService, project: Project, scope: ScopeRef, texts: list[str]) -> tuple[Timing, Timing]:
-    search = Timing(
-        "search",
-        [
-            timed(lambda text=text: reads.search(project, scope, SearchRequest(query=text, k=10), WriteContext()))
-            for text in texts
-        ],
-    )
-    context = Timing(
-        "context",
-        [
-            timed(
-                lambda text=text: reads.context(
-                    project, scope, ContextRequest(query=text, token_budget=2000, k=20), WriteContext()
-                )
-            )
-            for text in texts
-        ],
-    )
+    def search_once(text: str) -> float:
+        return timed(lambda: reads.search(project, scope, SearchRequest(query=text, k=10), WriteContext()))
+
+    def context_once(text: str) -> float:
+        return timed(
+            lambda: reads.context(project, scope, ContextRequest(query=text, token_budget=2000, k=20), WriteContext())
+        )
+
+    search = Timing("search", [search_once(text) for text in texts])
+    context = Timing("context", [context_once(text) for text in texts])
     return search, context
 
 

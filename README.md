@@ -103,7 +103,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 uv sync
 uv run python tools/check_rules.py
 uv run ruff format --check . && uv run ruff check .
-uv run mypy server/src sdk/src mcp/src
+uv run mypy server/src sdk/src mcp/src benchmark
 AGENTMEM_TEST_ADMIN_URL=postgresql://agentmem:agentmem@localhost:5432/postgres uv run pytest -q
 ```
 

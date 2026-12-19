@@ -1,0 +1,270 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+import httpx
+
+from agentmem import calls, models
+from agentmem.calls import Call, Scope, Value
+from agentmem.client import DEFAULT_URL, _decode, _fact_body, _headers, _run_headers
+
+
+class AsyncMemory:
+    def __init__(
+        self,
+        url: str = DEFAULT_URL,
+        api_key: str | None = None,
+        *,
+        user: str | None = None,
+        agent: str | None = None,
+        session: str | None = None,
+        actor: str | None = None,
+        timeout: float = 30.0,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
+        self._scope = Scope(user=user, agent=agent, session=session)
+        self._owns_client = http_client is None
+        self._client = http_client or httpx.AsyncClient(base_url=url, timeout=timeout)
+        self._headers = _headers(api_key, actor)
+        self._run_id: str | None = None
+        self._step: int | None = None
+
+    async def __aenter__(self) -> AsyncMemory:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.close()
+
+    async def close(self) -> None:
+        if self._owns_client:
+            await self._client.aclose()
+
+    async def send(self, call: Call) -> Any:
+        if self._run_id is not None and call.method != "GET":
+            self._step = (self._step or 0) + 1
+        response = await self._client.request(
+            call.method,
+            call.path,
+            json=call.json,
+            params=call.params or None,
+            headers={**self._headers, **_run_headers(self._run_id, self._step)},
+        )
+        return _decode(call, response)
+
+    @asynccontextmanager
+    async def run(self, run_id: str | None = None, *, start_step: int = 1) -> AsyncIterator[AsyncMemory]:
+        child = AsyncMemory.__new__(AsyncMemory)
+        child._scope = self._scope
+        child._owns_client = False
+        child._client = self._client
+        child._headers = self._headers
+        child._run_id = run_id or f"run-{uuid.uuid4().hex[:12]}"
+        child._step = start_step - 1
+        yield child
+
+    @property
+    def run_id(self) -> str | None:
+        return self._run_id
+
+    @property
+    def step(self) -> int | None:
+        return self._step
+
+    async def remember(
+        self,
+        text: str,
+        *,
+        kind: str = "user_message",
+        author: str | None = None,
+        occurred_at: datetime | None = None,
+        metadata: Mapping[str, Any] | None = None,
+        extract: bool = True,
+    ) -> models.WriteResult:
+        result: models.WriteResult = await self.send(
+            calls.ingest(self._scope, text, kind, author, occurred_at, metadata, extract)
+        )
+        return result
+
+    async def remember_fact(
+        self,
+        subject: str | None,
+        predicate: str,
+        *,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        value: Value | None = None,
+        value_type: str | None = None,
+        entity_type: str | None = None,
+        subject_id: UUID | None = None,
+        statement: str | None = None,
+        valid_from: datetime | None = None,
+        cardinality: str | None = None,
+        confidence: float = 1.0,
+        source_kind: str = "manual",
+        source_text: str | None = None,
+        author: str | None = None,
+        negate: bool = False,
+    ) -> models.WriteResult:
+        body = _fact_body(
+            subject,
+            subject_id,
+            predicate,
+            entity,
+            entity_id,
+            value,
+            value_type,
+            entity_type,
+            {
+                "statement": statement,
+                "valid_from": valid_from,
+                "cardinality": cardinality,
+                "confidence": confidence,
+                "source_kind": source_kind,
+                "source_text": source_text,
+                "author": author,
+                "negate": negate,
+            },
+        )
+        result: models.WriteResult = await self.send(calls.remember_fact(self._scope, body))
+        return result
+
+    async def correct(
+        self,
+        fact_id: UUID,
+        *,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        value: Value | None = None,
+        value_type: str | None = None,
+        statement: str | None = None,
+    ) -> models.WriteResult:
+        body: dict[str, Any] = {"object": calls.object_body(entity, entity_id, value, value_type, None)}
+        if statement is not None:
+            body["statement"] = statement
+        result: models.WriteResult = await self.send(calls.correct(self._scope, fact_id, body))
+        return result
+
+    async def retract(self, fact_id: UUID, *, reason: str = "") -> models.WriteResult:
+        result: models.WriteResult = await self.send(calls.retract(self._scope, fact_id, reason, None))
+        return result
+
+    async def search(
+        self,
+        query: str,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        include_history: bool = False,
+        k: int | None = None,
+    ) -> list[models.SearchHit]:
+        result: models.SearchResult = await self.send(
+            calls.search(self._scope, query, as_of, known_at, include_history, k)
+        )
+        return result.hits
+
+    async def context(
+        self,
+        query: str,
+        *,
+        token_budget: int,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        k: int | None = None,
+    ) -> models.ContextResult:
+        result: models.ContextResult = await self.send(
+            calls.context(self._scope, query, token_budget, as_of, known_at, k)
+        )
+        return result
+
+    async def facts(
+        self,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        include_history: bool = False,
+        entity_id: UUID | None = None,
+        predicate: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[models.Fact]:
+        result: list[models.Fact] = await self.send(
+            calls.facts(self._scope, as_of, known_at, include_history, entity_id, predicate, limit, offset)
+        )
+        return result
+
+    async def forget(
+        self,
+        *,
+        fact_id: UUID | None = None,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        episode_id: UUID | None = None,
+        text: str | None = None,
+        everything: bool = False,
+        reason: str = "",
+    ) -> models.EraseReport:
+        report: models.EraseReport = await self.send(
+            await self._erase_call(fact_id, entity, entity_id, episode_id, text, everything, reason, preview=False)
+        )
+        return report
+
+    async def preview_forget(
+        self,
+        *,
+        fact_id: UUID | None = None,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        episode_id: UUID | None = None,
+        text: str | None = None,
+        everything: bool = False,
+    ) -> models.ErasePreview:
+        preview: models.ErasePreview = await self.send(
+            await self._erase_call(fact_id, entity, entity_id, episode_id, text, everything, "", preview=True)
+        )
+        return preview
+
+    async def _erase_call(
+        self,
+        fact_id: UUID | None,
+        entity: str | None,
+        entity_id: UUID | None,
+        episode_id: UUID | None,
+        text: str | None,
+        everything: bool,
+        reason: str,
+        *,
+        preview: bool,
+    ) -> Call:
+        targets = {
+            "fact": fact_id,
+            "entity": entity_id or entity,
+            "episode": episode_id,
+            "text": text,
+            "scope": True if everything else None,
+        }
+        chosen = [name for name, item in targets.items() if item is not None]
+        if len(chosen) != 1:
+            raise ValueError("pass exactly one of fact_id, entity, entity_id, episode_id, text or everything=True")
+        if chosen[0] == "entity" and entity_id is None and entity is not None:
+            found: list[models.Entity] = await self.send(calls.entities(self._scope, entity, 50))
+            entity_id = calls.pick_entity(found, entity).id
+        ids = {
+            "fact_id": str(fact_id) if fact_id else None,
+            "entity_id": str(entity_id) if entity_id else None,
+            "episode_id": str(episode_id) if episode_id else None,
+            "text": text,
+        }
+        return calls.erase(self._scope, chosen[0], ids, reason, preview)
+
+    async def history(self, fact_id: UUID) -> models.FactHistory:
+        result: models.FactHistory = await self.send(calls.history(self._scope, fact_id))
+        return result
+
+    async def step_view(self, run_id: str, number: int) -> models.StepView:
+        result: models.StepView = await self.send(calls.step(run_id, number))
+        return result

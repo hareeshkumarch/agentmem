@@ -1,0 +1,365 @@
+from __future__ import annotations
+
+import itertools
+import uuid
+from abc import ABC, abstractmethod
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+import httpx
+
+from agentmem import calls, models
+from agentmem.calls import Call, Scope, Value
+from agentmem.errors import AgentMemError
+
+DEFAULT_URL = "http://localhost:8000"
+
+
+def _headers(api_key: str | None, actor: str | None) -> dict[str, str]:
+    headers = {"Accept": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    if actor:
+        headers["X-Agentmem-Actor"] = actor
+    return headers
+
+
+def _run_headers(run_id: str | None, step: int | None) -> dict[str, str]:
+    headers: dict[str, str] = {}
+    if run_id is not None:
+        headers["X-Agentmem-Run"] = run_id
+    if step is not None:
+        headers["X-Agentmem-Step"] = str(step)
+    return headers
+
+
+def _decode(call: Call, response: httpx.Response) -> Any:
+    if response.status_code >= 400:
+        try:
+            error = response.json().get("error") or {}
+            code, message = str(error.get("code", "http_error")), str(error.get("message", response.text))
+        except ValueError:
+            code, message = "http_error", response.text
+        if response.status_code == 422 and not message:
+            message = response.text
+        raise AgentMemError(response.status_code, code, message or response.text)
+    payload = response.json()
+    if call.model is None:
+        return payload
+    if call.many:
+        return [call.model.model_validate(item) for item in payload]
+    return call.model.model_validate(payload)
+
+
+def _fact_body(
+    subject: str | None,
+    subject_id: UUID | None,
+    predicate: str,
+    entity: str | None,
+    entity_id: UUID | None,
+    value: Value | None,
+    value_type: str | None,
+    entity_type: str | None,
+    options: Mapping[str, Any],
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"predicate": predicate}
+    if subject is not None:
+        body["subject"] = subject
+    if subject_id is not None:
+        body["subject_id"] = str(subject_id)
+    if not options.get("negate") or any(item is not None for item in (entity, entity_id, value)):
+        body["object"] = calls.object_body(entity, entity_id, value, value_type, entity_type)
+    for key, item in options.items():
+        if item is None:
+            continue
+        body[key] = item.isoformat() if isinstance(item, datetime) else item
+    return body
+
+
+class _Operations(ABC):
+    _scope: Scope
+
+    @abstractmethod
+    def _execute(self, call: Call) -> Any: ...
+
+    def remember(
+        self,
+        text: str,
+        *,
+        kind: str = "user_message",
+        author: str | None = None,
+        occurred_at: datetime | None = None,
+        metadata: Mapping[str, Any] | None = None,
+        extract: bool = True,
+    ) -> models.WriteResult:
+        result: models.WriteResult = self._execute(
+            calls.ingest(self._scope, text, kind, author, occurred_at, metadata, extract)
+        )
+        return result
+
+    def remember_fact(
+        self,
+        subject: str | None,
+        predicate: str,
+        *,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        value: Value | None = None,
+        value_type: str | None = None,
+        entity_type: str | None = None,
+        subject_id: UUID | None = None,
+        statement: str | None = None,
+        valid_from: datetime | None = None,
+        cardinality: str | None = None,
+        confidence: float = 1.0,
+        source_kind: str = "manual",
+        source_text: str | None = None,
+        author: str | None = None,
+        negate: bool = False,
+    ) -> models.WriteResult:
+        body = _fact_body(
+            subject,
+            subject_id,
+            predicate,
+            entity,
+            entity_id,
+            value,
+            value_type,
+            entity_type,
+            {
+                "statement": statement,
+                "valid_from": valid_from,
+                "cardinality": cardinality,
+                "confidence": confidence,
+                "source_kind": source_kind,
+                "source_text": source_text,
+                "author": author,
+                "negate": negate,
+            },
+        )
+        result: models.WriteResult = self._execute(calls.remember_fact(self._scope, body))
+        return result
+
+    def correct(
+        self,
+        fact_id: UUID,
+        *,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        value: Value | None = None,
+        value_type: str | None = None,
+        statement: str | None = None,
+        valid_from: datetime | None = None,
+        source_text: str | None = None,
+    ) -> models.WriteResult:
+        body: dict[str, Any] = {"object": calls.object_body(entity, entity_id, value, value_type, None)}
+        for key, item in (("statement", statement), ("source_text", source_text)):
+            if item is not None:
+                body[key] = item
+        if valid_from is not None:
+            body["valid_from"] = valid_from.isoformat()
+        result: models.WriteResult = self._execute(calls.correct(self._scope, fact_id, body))
+        return result
+
+    def retract(self, fact_id: UUID, *, reason: str = "", source_text: str | None = None) -> models.WriteResult:
+        result: models.WriteResult = self._execute(calls.retract(self._scope, fact_id, reason, source_text))
+        return result
+
+    def search(
+        self,
+        query: str,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        include_history: bool = False,
+        k: int | None = None,
+    ) -> list[models.SearchHit]:
+        result: models.SearchResult = self._execute(
+            calls.search(self._scope, query, as_of, known_at, include_history, k)
+        )
+        return result.hits
+
+    def context(
+        self,
+        query: str,
+        *,
+        token_budget: int,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        k: int | None = None,
+    ) -> models.ContextResult:
+        result: models.ContextResult = self._execute(
+            calls.context(self._scope, query, token_budget, as_of, known_at, k)
+        )
+        return result
+
+    def facts(
+        self,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        include_history: bool = False,
+        entity_id: UUID | None = None,
+        predicate: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+    ) -> list[models.Fact]:
+        result: list[models.Fact] = self._execute(
+            calls.facts(self._scope, as_of, known_at, include_history, entity_id, predicate, limit, offset)
+        )
+        return result
+
+    def entities(self, query: str | None = None, *, limit: int = 200) -> list[models.Entity]:
+        result: list[models.Entity] = self._execute(calls.entities(self._scope, query, limit))
+        return result
+
+    def forget(
+        self,
+        *,
+        fact_id: UUID | None = None,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        episode_id: UUID | None = None,
+        text: str | None = None,
+        everything: bool = False,
+        reason: str = "",
+    ) -> models.EraseReport:
+        report: models.EraseReport = self._execute(
+            self._erase_call(fact_id, entity, entity_id, episode_id, text, everything, reason, preview=False)
+        )
+        return report
+
+    def preview_forget(
+        self,
+        *,
+        fact_id: UUID | None = None,
+        entity: str | None = None,
+        entity_id: UUID | None = None,
+        episode_id: UUID | None = None,
+        text: str | None = None,
+        everything: bool = False,
+    ) -> models.ErasePreview:
+        preview: models.ErasePreview = self._execute(
+            self._erase_call(fact_id, entity, entity_id, episode_id, text, everything, "", preview=True)
+        )
+        return preview
+
+    def _erase_call(
+        self,
+        fact_id: UUID | None,
+        entity: str | None,
+        entity_id: UUID | None,
+        episode_id: UUID | None,
+        text: str | None,
+        everything: bool,
+        reason: str,
+        *,
+        preview: bool,
+    ) -> Call:
+        targets = {
+            "fact": fact_id,
+            "entity": entity_id or entity,
+            "episode": episode_id,
+            "text": text,
+            "scope": True if everything else None,
+        }
+        chosen = [name for name, item in targets.items() if item is not None]
+        if len(chosen) != 1:
+            raise ValueError("pass exactly one of fact_id, entity, entity_id, episode_id, text or everything=True")
+        target = chosen[0]
+        if target == "entity" and entity_id is None and entity is not None:
+            found: list[models.Entity] = self._execute(calls.entities(self._scope, entity, 50))
+            entity_id = calls.pick_entity(found, entity).id
+        ids = {
+            "fact_id": str(fact_id) if fact_id else None,
+            "entity_id": str(entity_id) if entity_id else None,
+            "episode_id": str(episode_id) if episode_id else None,
+            "text": text,
+        }
+        return calls.erase(self._scope, target, ids, reason, preview)
+
+    def history(self, fact_id: UUID) -> models.FactHistory:
+        result: models.FactHistory = self._execute(calls.history(self._scope, fact_id))
+        return result
+
+    def timeline(self, entity_id: UUID) -> models.EntityTimeline:
+        result: models.EntityTimeline = self._execute(calls.timeline(self._scope, entity_id))
+        return result
+
+
+class Memory(_Operations):
+    def __init__(
+        self,
+        url: str = DEFAULT_URL,
+        api_key: str | None = None,
+        *,
+        user: str | None = None,
+        agent: str | None = None,
+        session: str | None = None,
+        actor: str | None = None,
+        timeout: float = 30.0,
+        http_client: httpx.Client | None = None,
+    ) -> None:
+        self._scope = Scope(user=user, agent=agent, session=session)
+        self._owns_client = http_client is None
+        self._client = http_client or httpx.Client(base_url=url, timeout=timeout)
+        self._headers = _headers(api_key, actor)
+
+    def __enter__(self) -> Memory:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._owns_client:
+            self._client.close()
+
+    def send(self, call: Call, run_id: str | None = None, step: int | None = None) -> Any:
+        response = self._client.request(
+            call.method,
+            call.path,
+            json=call.json,
+            params=call.params or None,
+            headers={**self._headers, **_run_headers(run_id, step)},
+        )
+        return _decode(call, response)
+
+    def _execute(self, call: Call) -> Any:
+        return self.send(call)
+
+    @contextmanager
+    def run(self, run_id: str | None = None, *, start_step: int = 1) -> Iterator[Run]:
+        yield Run(self, run_id or f"run-{uuid.uuid4().hex[:12]}", start_step)
+
+    def step(self, run_id: str, number: int) -> models.StepView:
+        result: models.StepView = self.send(calls.step(run_id, number))
+        return result
+
+    def operations(self, *, run_id: str | None = None, limit: int = 100) -> list[models.Operation]:
+        result: list[models.Operation] = self.send(calls.operations(run_id, limit))
+        return result
+
+    def register_predicate(
+        self, name: str, cardinality: str, *, ttl_seconds: float | None = None, description: str = ""
+    ) -> models.Predicate:
+        result: models.Predicate = self.send(calls.register_predicate(name, cardinality, ttl_seconds, description))
+        return result
+
+
+class Run(_Operations):
+    def __init__(self, memory: Memory, run_id: str, start_step: int) -> None:
+        self._memory = memory
+        self._scope = memory._scope
+        self.run_id = run_id
+        self._counter = itertools.count(start_step)
+        self.step = start_step - 1
+
+    def _execute(self, call: Call) -> Any:
+        if call.method == "GET":
+            return self._memory.send(call, self.run_id, self.step if self.step >= 0 else None)
+        self.step = next(self._counter)
+        return self._memory.send(call, self.run_id, self.step)

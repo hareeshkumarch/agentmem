@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from agentmem import models
+from agentmem.errors import AmbiguousEntityError
+
+Value = str | float | bool
+
+
+@dataclass(frozen=True)
+class Scope:
+    user: str | None = None
+    agent: str | None = None
+    session: str | None = None
+
+    def body(self) -> dict[str, str]:
+        return {
+            key: value
+            for key, value in (("user", self.user), ("agent", self.agent), ("session", self.session))
+            if value
+        }
+
+
+@dataclass(frozen=True)
+class Call:
+    method: str
+    path: str
+    model: type[BaseModel] | None
+    many: bool = False
+    json: Mapping[str, Any] | None = None
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
+def _iso(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        raise ValueError("datetimes sent to agentmem need a timezone")
+    return value.isoformat()
+
+
+def _time(as_of: datetime | None, known_at: datetime | None, include_history: bool) -> dict[str, Any]:
+    return {"as_of": _iso(as_of), "known_at": _iso(known_at), "include_history": include_history}
+
+
+def object_body(
+    entity: str | None, entity_id: UUID | None, value: Value | None, value_type: str | None, entity_type: str | None
+) -> dict[str, Any]:
+    given = [entity is not None, entity_id is not None, value is not None]
+    if sum(given) != 1:
+        raise ValueError("pass exactly one of entity, entity_id or value")
+    body: dict[str, Any] = {}
+    if entity is not None:
+        body["entity"] = entity
+    if entity_id is not None:
+        body["entity_id"] = str(entity_id)
+    if value is not None:
+        body["value"] = value
+    if value_type is not None:
+        body["value_type"] = value_type
+    if entity_type is not None:
+        body["entity_type"] = entity_type
+    return body
+
+
+def ingest(
+    scope: Scope,
+    text: str,
+    kind: str,
+    author: str | None,
+    occurred_at: datetime | None,
+    metadata: Mapping[str, Any] | None,
+    extract: bool,
+) -> Call:
+    episode = {
+        "kind": kind,
+        "content": text,
+        "author": author,
+        "occurred_at": _iso(occurred_at),
+        "metadata": dict(metadata or {}),
+        "extract": extract,
+    }
+    return Call("POST", "/v1/episodes", models.WriteResult, json={"scope": scope.body(), "episode": episode})
+
+
+def remember_fact(scope: Scope, fact: Mapping[str, Any]) -> Call:
+    return Call("POST", "/v1/facts", models.WriteResult, json={"scope": scope.body(), "fact": dict(fact)})
+
+
+def correct(scope: Scope, fact_id: UUID, correction: Mapping[str, Any]) -> Call:
+    return Call(
+        "POST",
+        f"/v1/facts/{fact_id}/correct",
+        models.WriteResult,
+        json={"scope": scope.body(), "correction": dict(correction)},
+    )
+
+
+def retract(scope: Scope, fact_id: UUID, reason: str, source_text: str | None) -> Call:
+    retraction: dict[str, Any] = {"reason": reason}
+    if source_text is not None:
+        retraction["source_text"] = source_text
+    return Call(
+        "POST",
+        f"/v1/facts/{fact_id}/retract",
+        models.WriteResult,
+        json={"scope": scope.body(), "retraction": retraction},
+    )
+
+
+def search(
+    scope: Scope, query: str, as_of: datetime | None, known_at: datetime | None, include_history: bool, k: int | None
+) -> Call:
+    return Call(
+        "POST",
+        "/v1/search",
+        models.SearchResult,
+        json={"scope": scope.body(), "query": query, "time": _time(as_of, known_at, include_history), "k": k},
+    )
+
+
+def context(
+    scope: Scope, query: str, token_budget: int, as_of: datetime | None, known_at: datetime | None, k: int | None
+) -> Call:
+    return Call(
+        "POST",
+        "/v1/context",
+        models.ContextResult,
+        json={
+            "scope": scope.body(),
+            "query": query,
+            "token_budget": token_budget,
+            "time": _time(as_of, known_at, False),
+            "k": k,
+        },
+    )
+
+
+def facts(
+    scope: Scope,
+    as_of: datetime | None,
+    known_at: datetime | None,
+    include_history: bool,
+    entity_id: UUID | None,
+    predicate: str | None,
+    limit: int,
+    offset: int,
+) -> Call:
+    params: dict[str, Any] = {**scope.body(), "include_history": include_history, "limit": limit, "offset": offset}
+    for key, value in (
+        ("as_of", _iso(as_of)),
+        ("known_at", _iso(known_at)),
+        ("predicate", predicate),
+        ("entity_id", str(entity_id) if entity_id else None),
+    ):
+        if value is not None:
+            params[key] = value
+    return Call("GET", "/v1/facts", models.Fact, many=True, params=params)
+
+
+def entities(scope: Scope, query: str | None, limit: int) -> Call:
+    params: dict[str, Any] = {**scope.body(), "limit": limit}
+    if query is not None:
+        params["q"] = query
+    return Call("GET", "/v1/entities", models.Entity, many=True, params=params)
+
+
+def erase(scope: Scope, target: str, ids: Mapping[str, Any], reason: str, preview: bool) -> Call:
+    body = {
+        "scope": scope.body(),
+        "target": target,
+        "reason": reason,
+        **{k: v for k, v in ids.items() if v is not None},
+    }
+    if preview:
+        return Call("POST", "/v1/erase/preview", models.ErasePreview, json=body)
+    return Call("POST", "/v1/erase", models.EraseReport, json=body)
+
+
+def history(scope: Scope, fact_id: UUID) -> Call:
+    return Call("GET", f"/v1/facts/{fact_id}/history", models.FactHistory, params=scope.body())
+
+
+def timeline(scope: Scope, entity_id: UUID) -> Call:
+    return Call("GET", f"/v1/entities/{entity_id}/timeline", models.EntityTimeline, params=scope.body())
+
+
+def step(run_id: str, number: int) -> Call:
+    return Call("GET", f"/v1/runs/{run_id}/steps/{number}", models.StepView)
+
+
+def operations(run_id: str | None, limit: int) -> Call:
+    params: dict[str, Any] = {"limit": limit}
+    if run_id is not None:
+        params["run_id"] = run_id
+    return Call("GET", "/v1/operations", models.Operation, many=True, params=params)
+
+
+def register_predicate(name: str, cardinality: str, ttl_seconds: float | None, description: str) -> Call:
+    return Call(
+        "POST",
+        "/v1/predicates",
+        models.Predicate,
+        json={"name": name, "cardinality": cardinality, "ttl_seconds": ttl_seconds, "description": description},
+    )
+
+
+def pick_entity(found: list[models.Entity], name: str) -> models.Entity:
+    wanted = " ".join(name.casefold().split())
+    exact = [entity for entity in found if any(" ".join(a.casefold().split()) == wanted for a in entity.aliases)]
+    if len(exact) == 1:
+        return exact[0]
+    if not exact:
+        raise AmbiguousEntityError(f"no entity named {name!r} in this scope")
+    raise AmbiguousEntityError(f"{len(exact)} entities are named {name!r}; pass entity_id instead")

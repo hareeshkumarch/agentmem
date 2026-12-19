@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -74,7 +75,7 @@ def _assert_no_overlap(facts) -> None:
         (fact for fact in facts if fact.status is FactStatus.ASSERTED),
         key=lambda fact: fact.valid_from or datetime.min.replace(tzinfo=UTC),
     )
-    for left, right in zip(asserted, asserted[1:], strict=False):
+    for left, right in itertools.pairwise(asserted):
         assert left.valid_to is not None, "an open-ended value is followed by another value"
         assert right.valid_from is not None and left.valid_to <= right.valid_from
 

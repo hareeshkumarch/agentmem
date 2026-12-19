@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "wip/**"]
+  pull_request:
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agentmem
+          POSTGRES_PASSWORD: agentmem
+          POSTGRES_DB: agentmem
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentmem" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AGENTMEM_TEST_ADMIN_URL: postgresql://agentmem:agentmem@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync
+      - run: uv run python tools/check_rules.py
+      - run: uv run ruff format --check .
+      - run: uv run ruff check .
+      - run: uv run mypy server/src sdk/src mcp/src
+      - run: uv run pytest -q

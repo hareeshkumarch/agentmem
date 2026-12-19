@@ -1,0 +1,94 @@
+# agentmem
+
+A memory store for LLM agents where every fact knows when it was true, when the store learned it and where it came from, with deletes that are real and checked.
+
+## What it does
+
+- **Two clocks on every fact.** Valid time (when it was true in the world) and recorded time (when the store believed it). Updates close old facts instead of overwriting them, so "where did they live on 1 November?" and "what did the agent believe at step 12?" both have correct answers.
+- **The model proposes, code decides.** An LLM extracts candidate claims; a deterministic resolver decides whether each one adds, supersedes, backfills, holds as contested, closes, corrects or changes nothing, and logs the rule it used.
+- **One current value, enforced by Postgres.** For single-valued predicates an exclusion constraint makes two overlapping current values impossible, even with a bug in Python.
+- **Deletes are real and checked.** Erase removes the fact, every version of it, its embedding, its source text (or redacts the exact span when the source supports other facts), facts derived only from it and orphaned entities, then probes the database and writes a report.
+- **Every read is logged** with its run and step, which powers "what did the agent know at step N".
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `server/` | FastAPI service, Postgres schema, resolver, retrieval, erase and inspection services |
+| `sdk/` | Typed Python client (`Memory`, `AsyncMemory`) with a run context that tags every call with run and step |
+| `mcp/` | MCP server with five tools for any MCP client |
+| `tests/` | Unit, integration, property (Hypothesis), API, SDK and MCP tests against real Postgres |
+| `tools/check_rules.py` | AST check that no Python file imports `re` or contains a docstring |
+
+## Quick start
+
+```bash
+cp .env.example .env        # set ANTHROPIC_API_KEY for extraction
+docker compose up -d
+docker compose exec api uv run agentmem-server create-project demo   # prints an API key once
+```
+
+```python
+from agentmem import Memory
+
+mem = Memory("http://localhost:8000", api_key=KEY, user="hareesh", agent="support-bot")
+
+with mem.run("run-1") as run:
+    run.remember("I moved from Pune to Hyderabad on 2 December")      # step 1: extract and resolve
+    print(run.context("Where does the user live?", token_budget=800).text)  # step 2: logged read
+
+mem.search("where does the user live", as_of=datetime(2026, 11, 1, tzinfo=UTC))  # past answer
+mem.forget(entity="12 Baker Street", reason="user asked")                       # erase with report
+```
+
+Facts can also be written directly, skipping extraction:
+
+```python
+mem.remember_fact("Hareesh", "lives_in", entity="Hyderabad", cardinality="one", valid_from=...)
+```
+
+### MCP
+
+```json
+{
+  "mcpServers": {
+    "agentmem": {
+      "command": "uv",
+      "args": ["run", "--directory", "/path/to/agentmem", "agentmem-mcp"],
+      "env": {"AGENTMEM_URL": "http://localhost:8000", "AGENTMEM_API_KEY": "am_...", "AGENTMEM_USER": "you"}
+    }
+  }
+}
+```
+
+Tools: `memory_search`, `memory_remember`, `memory_correct`, `memory_forget`, `memory_history`. Each MCP session becomes a run, and each tool call a step, so MCP reads show up in the inspector.
+
+## Configuration
+
+Everything is set through `AGENTMEM_*` environment variables (see `server/src/agentmem_server/config.py`).
+
+| Setting | Default | Notes |
+|---|---|---|
+| `AGENTMEM_EMBEDDING_PROVIDER` | `fastembed` | `fastembed` (local model), `openai_compatible`, or `hashing` (lexical character n-grams, offline; used by the tests) |
+| `AGENTMEM_EXTRACTION_PROVIDER` | `none` | `anthropic` or `openai_compatible`; with `none`, episodes are stored but `extract=true` returns 503 |
+| `AGENTMEM_EXTRACTION_MODEL` | `claude-opus-5-5` | Anthropic requests use structured outputs and server-side refusal fallbacks (`AGENTMEM_EXTRACTION_SERVER_FALLBACKS=false` turns them off) |
+| `AGENTMEM_RETRIEVAL_TOKEN_COUNTER` | `tiktoken:o200k_base` | or `utf8-bytes`, a strict upper bound that needs no download |
+| `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
+
+## Development
+
+```bash
+uv sync
+uv run python tools/check_rules.py
+uv run ruff format --check . && uv run ruff check .
+uv run mypy server/src sdk/src mcp/src
+AGENTMEM_TEST_ADMIN_URL=postgresql://agentmem:agentmem@localhost:5432/postgres uv run pytest -q
+```
+
+Tests create a throwaway database per run, so they need a Postgres role that can create databases and the `vector`, `btree_gist` and `pg_trgm` extensions.
+
+## Honest limits
+
+- Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
+- Sizing target is one Postgres with about 100,000 facts per project. Writes run synchronously inside the request.
+- The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

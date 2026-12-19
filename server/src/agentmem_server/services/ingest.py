@@ -8,6 +8,7 @@ from uuid import UUID
 from agentmem_server.db.pool import Connection
 from agentmem_server.domain.enums import (
     Cardinality,
+    ClaimOrigin,
     OperationKind,
     Polarity,
     PredicateOrigin,
@@ -165,6 +166,9 @@ class IngestService:
         skipped: list[str] = []
         prepared: list[_Prepared] = []
         for index, claim in enumerate(claims):
+            if claim.origin is ClaimOrigin.INFERRED and not self._rt.settings.extraction.store_inferred:
+                skipped.append(f"claim {index}: inferred claims are not stored (store_inferred is off)")
+                continue
             if claim.confidence < min_confidence:
                 skipped.append(f"claim {index}: confidence {claim.confidence:.2f} is below {min_confidence:.2f}")
                 continue
@@ -332,7 +336,9 @@ class IngestService:
             obj=obj,
             statement=claim.statement,
             confidence=claim.confidence,
-            trust=self._rt.trust_for(data.kind) + (resolution.correction_trust_bonus if replaces is not None else 0),
+            trust=self._rt.trust_for(data.kind)
+            + (resolution.correction_trust_bonus if replaces is not None else 0)
+            - (resolution.inference_trust_penalty if claim.origin is ClaimOrigin.INFERRED else 0),
             valid_from=item.valid_from,
             precision=item.precision,
             observed_at=observed_at,
@@ -340,6 +346,7 @@ class IngestService:
             replaces_key=replaces,
             target_fact_id=None,
             embedding=vectors[claim.statement],
+            origin=claim.origin,
         )
         return apply_claim(
             conn,

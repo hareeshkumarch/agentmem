@@ -224,3 +224,25 @@ def test_retracted_rows_are_ignored() -> None:
 def test_assert_needs_object() -> None:
     with pytest.raises(ResolutionError):
         resolve(cand(None), Cardinality.ONE, [])
+
+
+def test_inferred_claim_never_replaces_stated_value() -> None:
+    stated = fact("pune", start=T0, trust=1)
+    decision = resolve(cand("hyd", start=T2, trust=4, inferred=True), Cardinality.ONE, [stated])
+    assert decision.rule == "hold"
+
+
+def test_inferred_claim_cannot_close_stated_value() -> None:
+    stated = fact("acme", start=T0, trust=1)
+    decision = resolve(cand("acme", trust=4, inferred=True, polarity=Polarity.NEGATE), Cardinality.ONE, [stated])
+    assert decision.rule == "negate_held"
+
+
+def test_inferred_claim_can_replace_inferred_value() -> None:
+    guessed = ExistingFact(uuid4(), "pune", 1, 0.5, FactStatus.ASSERTED, T0, None, inferred=True)
+    assert resolve(cand("hyd", start=T2, trust=1, inferred=True), Cardinality.ONE, [guessed]).rule == "supersede"
+
+
+def test_stated_claim_replaces_inferred_value() -> None:
+    guessed = ExistingFact(uuid4(), "pune", 1, 0.5, FactStatus.ASSERTED, T0, None, inferred=True)
+    assert resolve(cand("hyd", start=T2, trust=1), Cardinality.ONE, [guessed]).rule == "supersede"

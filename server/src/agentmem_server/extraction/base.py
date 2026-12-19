@@ -6,7 +6,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agentmem_server.domain.enums import Cardinality, EpisodeKind, Polarity, TimePrecision, ValueType
+from agentmem_server.domain.enums import Cardinality, ClaimOrigin, EpisodeKind, Polarity, TimePrecision, ValueType
 
 
 class ExtractedClaim(BaseModel):
@@ -26,6 +26,7 @@ class ExtractedClaim(BaseModel):
     valid_from_precision: TimePrecision = TimePrecision.UNKNOWN
     polarity: Polarity = Polarity.ASSERT
     replaces_value: str | None = None
+    origin: ClaimOrigin = ClaimOrigin.STATED
     confidence: float = Field(ge=0.0, le=1.0)
     evidence: str = ""
 

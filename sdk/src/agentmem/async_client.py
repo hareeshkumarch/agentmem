@@ -84,9 +84,10 @@ class AsyncMemory:
         occurred_at: datetime | None = None,
         metadata: Mapping[str, Any] | None = None,
         extract: bool = True,
+        allow_erased: bool = False,
     ) -> models.WriteResult:
         result: models.WriteResult = await self.send(
-            calls.ingest(self._scope, text, kind, author, occurred_at, metadata, extract)
+            calls.ingest(self._scope, text, kind, author, occurred_at, metadata, extract, allow_erased)
         )
         return result
 
@@ -109,6 +110,8 @@ class AsyncMemory:
         source_text: str | None = None,
         author: str | None = None,
         negate: bool = False,
+        origin: str = "stated",
+        allow_erased: bool = False,
     ) -> models.WriteResult:
         body = _fact_body(
             subject,
@@ -128,6 +131,8 @@ class AsyncMemory:
                 "source_text": source_text,
                 "author": author,
                 "negate": negate,
+                "origin": origin,
+                "allow_erased": allow_erased,
             },
         )
         result: models.WriteResult = await self.send(calls.remember_fact(self._scope, body))

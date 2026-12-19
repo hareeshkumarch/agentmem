@@ -37,6 +37,7 @@ class ExtractionSettings(BaseSettings):
     related_fact_limit: int = 20
     min_confidence: float = 0.5
     new_predicate_cardinality: Literal["model", "one", "many"] = "model"
+    store_inferred: bool = True
 
 
 class ResolutionSettings(BaseSettings):
@@ -58,6 +59,7 @@ class ResolutionSettings(BaseSettings):
         }
     )
     correction_trust_bonus: int = 1
+    inference_trust_penalty: int = 2
 
 
 class RetrievalSettings(BaseSettings):

@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 from agentmem_server.db.pool import Connection, fetch_one
 from agentmem_server.domain.enums import (
     Cardinality,
+    ClaimOrigin,
     DisplayStatus,
     EndReason,
     FactStatus,
@@ -46,6 +47,7 @@ class NewFact:
     valid_from: datetime | None
     valid_to: datetime | None
     valid_from_precision: TimePrecision
+    origin: ClaimOrigin
 
 
 def display_status(status: FactStatus, end_reason: EndReason | None) -> DisplayStatus:
@@ -97,6 +99,7 @@ def fact_from_row(row: dict[str, Any]) -> FactView:
         superseded_by=row["superseded_by"],
         last_confirmed_at=row["last_confirmed_at"],
         reinforcement_count=int(row["reinforcement_count"]),
+        origin=ClaimOrigin(row["origin"]),
     )
 
 
@@ -127,7 +130,7 @@ def time_clause(time: TimeFilter, alias: str = "f") -> tuple[str, list[Any]]:
 def lock_current(conn: Connection, scope_id: UUID, subject_id: UUID, predicate: str) -> list[dict[str, Any]]:
     return conn.execute(
         "SELECT id, lineage_id, object_entity_id, object_value, value_type, trust, confidence, status, "
-        "valid_from, valid_to FROM facts WHERE scope_id = %s AND subject_id = %s AND predicate = %s "
+        "valid_from, valid_to, origin FROM facts WHERE scope_id = %s AND subject_id = %s AND predicate = %s "
         "AND superseded_at IS NULL AND status <> 'retracted' ORDER BY valid_from NULLS FIRST FOR UPDATE",
         (scope_id, subject_id, predicate),
     ).fetchall()
@@ -137,8 +140,8 @@ def insert_fact(conn: Connection, fact: NewFact) -> UUID:
     row = fetch_one(
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
-        "object_value, value_type, statement, confidence, trust, status, valid_from, valid_to, valid_from_precision) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "object_value, value_type, statement, confidence, trust, status, valid_from, valid_to, valid_from_precision, "
+        "origin) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "RETURNING id",
         (
             fact.lineage_id or uuid4(),
@@ -157,6 +160,7 @@ def insert_fact(conn: Connection, fact: NewFact) -> UUID:
             fact.valid_from,
             fact.valid_to,
             fact.valid_from_precision.value,
+            fact.origin.value,
         ),
     )
     fact_id: UUID = row["id"]
@@ -176,10 +180,10 @@ def new_version(
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
         "object_value, value_type, statement, confidence, trust, status, end_reason, valid_from, valid_to, "
-        "valid_from_precision, last_confirmed_at, reinforcement_count) "
+        "valid_from_precision, last_confirmed_at, reinforcement_count, origin) "
         "SELECT lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, object_value, "
         "value_type, statement, confidence, trust, %s, %s, valid_from, %s, valid_from_precision, last_confirmed_at, "
-        "reinforcement_count FROM facts WHERE id = %s RETURNING id",
+        "reinforcement_count, origin FROM facts WHERE id = %s RETURNING id",
         (status.value, end_reason.value if end_reason is not None else None, valid_to, fact_id),
     )
     version_id: UUID = row["id"]

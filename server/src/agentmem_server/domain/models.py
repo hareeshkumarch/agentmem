@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentmem_server.domain.enums import (
     Cardinality,
+    ClaimOrigin,
     DisplayStatus,
     EndReason,
     EpisodeKind,
@@ -100,6 +101,7 @@ class FactView(Model):
     superseded_by: UUID | None
     last_confirmed_at: datetime
     reinforcement_count: int
+    origin: ClaimOrigin
 
 
 class EpisodeView(Model):

@@ -4,7 +4,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict
 
-from agentmem_server.domain.enums import Cardinality, Polarity, TimePrecision, ValueType
+from agentmem_server.domain.enums import Cardinality, ClaimOrigin, Polarity, TimePrecision, ValueType
 from agentmem_server.extraction.base import ExtractionRequest
 
 EXTRACTOR_RULES = """You turn one episode from an agent's conversation into memory claims.
@@ -21,6 +21,7 @@ Rules:
 - valid_from is when the fact started being true, as an ISO 8601 timestamp computed against the episode time. Leave it null when the episode does not say. Set valid_from_precision to exact, day, month, year or unknown.
 - When the episode says something stopped being true, set polarity to "negate" and give the object that ended.
 - When the episode corrects an earlier wrong value, put the wrong value in replaces_value.
+- origin is "stated" when the episode says the fact directly, and "inferred" when you concluded it from other things the episode says.
 - evidence is the exact text copied from the episode that supports the claim.
 - confidence is your probability that the claim is correct and durable.
 Return an empty list when nothing is worth remembering."""
@@ -43,6 +44,7 @@ class WireClaim(BaseModel):
     valid_from_precision: TimePrecision
     polarity: Polarity
     replaces_value: str | None
+    origin: ClaimOrigin
     confidence: float
     evidence: str
 

@@ -78,6 +78,7 @@ def ingest(
     occurred_at: datetime | None,
     metadata: Mapping[str, Any] | None,
     extract: bool,
+    allow_erased: bool = False,
 ) -> Call:
     episode = {
         "kind": kind,
@@ -86,6 +87,7 @@ def ingest(
         "occurred_at": _iso(occurred_at),
         "metadata": dict(metadata or {}),
         "extract": extract,
+        "allow_erased": allow_erased,
     }
     return Call("POST", "/v1/episodes", models.WriteResult, json={"scope": scope.body(), "episode": episode})
 

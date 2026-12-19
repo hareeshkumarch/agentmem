@@ -288,3 +288,18 @@ def test_sdk_merge_and_split(memory: Memory):
     assert memory.possible_duplicates() == []
     split = memory.split_merge(merged.operation_id)
     assert split.restored.id == pair.entity.id
+
+
+def test_inferred_claims_are_held_not_applied(memory: Memory, extractor: ScriptedExtractor):
+    memory.remember_fact("Hareesh", "lives_in", entity="Pune", cardinality="one", source_kind="user_message")
+    hint = "Booked my usual Hyderabad cab again today."
+    extractor.script[hint] = [
+        claim("Hareesh", "lives_in", "Hyderabad", "Hareesh probably lives in Hyderabad.", hint, origin="inferred")
+    ]
+    result = memory.remember(hint, author="Hareesh")
+    assert [change.rule for change in result.changes] == ["hold"]
+    facts = memory.facts(predicate="lives_in")
+    assert {(fact.object.display, fact.status, fact.origin) for fact in facts} == {
+        ("Pune", "asserted", "stated"),
+        ("Hyderabad", "contested", "inferred"),
+    }

@@ -9,7 +9,7 @@ from uuid import UUID
 import psycopg
 
 from agentmem_server.db.pool import Connection
-from agentmem_server.domain.enums import Cardinality, FactStatus, Polarity, TimePrecision, ValueType
+from agentmem_server.domain.enums import Cardinality, ClaimOrigin, FactStatus, Polarity, TimePrecision, ValueType
 from agentmem_server.domain.errors import ConflictError
 from agentmem_server.domain.models import AppliedChange, EntityRef, PredicateView
 from agentmem_server.domain.values import ScalarValue, entity_key, stable_lock_key, value_key
@@ -59,6 +59,7 @@ class ResolvedClaim:
     replaces_key: ObjectKey | None
     target_fact_id: UUID | None
     embedding: Sequence[float]
+    origin: ClaimOrigin = ClaimOrigin.STATED
 
 
 @dataclass(frozen=True)
@@ -83,6 +84,7 @@ def _existing(row: dict[str, Any]) -> ExistingFact:
         status=FactStatus(row["status"]),
         valid_from=row["valid_from"],
         valid_to=row["valid_to"],
+        inferred=row["origin"] == ClaimOrigin.INFERRED.value,
     )
 
 
@@ -111,6 +113,7 @@ def apply_claim(
         polarity=claim.polarity,
         replaces_key=claim.replaces_key,
         target_fact_id=claim.target_fact_id,
+        inferred=claim.origin is ClaimOrigin.INFERRED,
     )
     try:
         decision = resolve(candidate, claim.predicate.cardinality, current)
@@ -250,6 +253,7 @@ def _insert(
             valid_from=action.valid_from,
             valid_to=action.valid_to,
             valid_from_precision=precision,
+            origin=claim.origin,
         ),
     )
     fact_store.add_embedding(conn, fact_id, model, claim.embedding)

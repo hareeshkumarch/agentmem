@@ -7,6 +7,7 @@ from uuid import UUID
 from agentmem_server.db.pool import Connection
 from agentmem_server.domain.enums import (
     Cardinality,
+    ClaimOrigin,
     OperationKind,
     Polarity,
     PredicateOrigin,
@@ -169,7 +170,8 @@ class WriteService:
                 obj=obj,
                 statement=statement,
                 confidence=data.confidence,
-                trust=self._rt.trust_for(data.source_kind),
+                trust=self._rt.trust_for(data.source_kind)
+                - (self._rt.settings.resolution.inference_trust_penalty if data.origin is ClaimOrigin.INFERRED else 0),
                 valid_from=ensure_aware(data.valid_from) if data.valid_from else None,
                 precision=data.valid_from_precision
                 or (TimePrecision.EXACT if data.valid_from else TimePrecision.UNKNOWN),
@@ -178,6 +180,7 @@ class WriteService:
                 replaces_key=None,
                 target_fact_id=None,
                 embedding=statement_vector,
+                origin=data.origin,
             )
             change = apply_claim(
                 conn,

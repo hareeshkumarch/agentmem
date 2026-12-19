@@ -69,6 +69,11 @@ class TimePrecision(StrEnum):
     UNKNOWN = "unknown"
 
 
+class ClaimOrigin(StrEnum):
+    STATED = "stated"
+    INFERRED = "inferred"
+
+
 class Polarity(StrEnum):
     ASSERT = "assert"
     NEGATE = "negate"

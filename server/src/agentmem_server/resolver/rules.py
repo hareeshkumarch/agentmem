@@ -19,6 +19,7 @@ class ExistingFact:
     status: FactStatus
     valid_from: datetime | None
     valid_to: datetime | None
+    inferred: bool = False
 
 
 @dataclass(frozen=True)
@@ -31,6 +32,12 @@ class Candidate:
     polarity: Polarity = Polarity.ASSERT
     replaces_key: ObjectKey | None = None
     target_fact_id: UUID | None = None
+    inferred: bool = False
+
+    def outranks(self, fact: ExistingFact) -> bool:
+        if self.inferred and not fact.inferred:
+            return False
+        return self.trust >= fact.trust
 
 
 @dataclass(frozen=True)
@@ -186,7 +193,7 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
             actions=(Insert(FactStatus.ASSERTED, instant, next_start, from_observed_time=from_observed),),
         )
     if covering.valid_from is not None and covering.valid_from == instant:
-        if candidate.trust > covering.trust:
+        if candidate.outranks(covering) and candidate.trust > covering.trust:
             return Decision(
                 rule="override",
                 explanation="a more trusted source gives a different value for the same period",
@@ -196,7 +203,7 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
                 ),
             )
         return _hold(candidate, contested, instant, covering.valid_to, from_observed)
-    if candidate.trust < covering.trust:
+    if not candidate.outranks(covering):
         return _hold(candidate, contested, instant, covering.valid_to, from_observed)
     rule = "supersede" if covering.valid_to is None else "backfill"
     explanation = (
@@ -244,7 +251,7 @@ def _resolve_negation(candidate: Candidate, cardinality: Cardinality, live: Sequ
         targets = targets[:1]
     if not targets:
         return Decision(rule="negate_unmatched", explanation="nothing current matches the negated claim")
-    allowed = [fact for fact in targets if candidate.trust >= fact.trust]
+    allowed = [fact for fact in targets if candidate.outranks(fact)]
     if not allowed:
         return Decision(
             rule="negate_held",
@@ -273,7 +280,7 @@ def _resolve_value_correction(
     if not wrong:
         return None
     target = max(wrong, key=lambda fact: (fact.valid_from is not None, fact.valid_from or candidate.observed_at))
-    if candidate.trust < target.trust:
+    if not candidate.outranks(target):
         return None
     return _correction_actions(candidate, target, cardinality, asserted)
 

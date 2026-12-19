@@ -46,6 +46,7 @@ class Fact(_Model):
     superseded_by: UUID | None
     last_confirmed_at: datetime
     reinforcement_count: int
+    origin: str = "stated"
 
 
 class Change(_Model):

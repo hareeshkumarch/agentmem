@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
-from agentmem_server.domain.enums import Cardinality, EpisodeKind, TimePrecision, ValueType
+from agentmem_server.domain.enums import Cardinality, ClaimOrigin, EpisodeKind, TimePrecision, ValueType
 from agentmem_server.domain.models import Model
 
 
@@ -43,6 +43,7 @@ class FactInput(Model):
     cardinality: Cardinality | None = None
     negate: bool = False
     allow_erased: bool = False
+    origin: ClaimOrigin = ClaimOrigin.STATED
 
     @model_validator(mode="after")
     def _check(self) -> FactInput:

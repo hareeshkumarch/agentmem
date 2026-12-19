@@ -196,7 +196,7 @@ class EraseService:
                 "UPDATE erasures SET verified = %s, report = %s WHERE id = %s",
                 (report.verified, Jsonb(report.model_dump(mode="json")), erasure_id),
             )
-            return report
+            return ctx.finish(conn, report)
 
     def get_report(self, project: Project, erasure_id: UUID) -> EraseReport:
         with self._rt.db.connection() as conn:

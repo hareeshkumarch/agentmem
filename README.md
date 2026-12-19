@@ -9,6 +9,7 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 - **One current value, enforced by Postgres.** For single-valued predicates an exclusion constraint makes two overlapping current values impossible, even with a bug in Python.
 - **Deletes are real and checked.** Erase removes the fact, every version of it, its embedding, its source text (or redacts the exact span when the source supports other facts), facts derived only from it and orphaned entities, then probes the database and writes a report.
 - **Every read is logged** with its run and step, which powers "what did the agent know at step N".
+- **Retries are safe.** Write endpoints accept an `Idempotency-Key` header. The response is stored in the same transaction as the write, so a retry with the same key and body returns the first result (marked `Idempotent-Replayed: true`) without applying anything again, even when the retries arrive at the same moment. The SDK sends a fresh key per call and retries lost responses and 502/504 a bounded number of times.
 
 ## Layout
 
@@ -74,6 +75,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_EXTRACTION_MODEL` | `claude-opus-5-5` | Anthropic requests use structured outputs and server-side refusal fallbacks (`AGENTMEM_EXTRACTION_SERVER_FALLBACKS=false` turns them off) |
 | `AGENTMEM_RETRIEVAL_TOKEN_COUNTER` | `tiktoken:o200k_base` | or `utf8-bytes`, a strict upper bound that needs no download |
 | `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
+| `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
 
 ## Development
 
@@ -91,4 +93,5 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 
 - Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
 - Sizing target is one Postgres with about 100,000 facts per project. Writes run synchronously inside the request.
+- Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

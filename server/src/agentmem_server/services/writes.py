@@ -64,15 +64,18 @@ class WriteService:
                     and existing.description == data.description
                     and (existing.ttl_seconds == data.ttl_seconds)
                 ):
-                    return existing
-                return predicate_store.update_predicate(
+                    return ctx.finish(conn, existing)
+                return ctx.finish(
                     conn,
-                    project_id=project.id,
-                    name=name,
-                    cardinality=data.cardinality,
-                    ttl_seconds=data.ttl_seconds,
-                    clear_ttl=data.ttl_seconds is None,
-                    description=data.description,
+                    predicate_store.update_predicate(
+                        conn,
+                        project_id=project.id,
+                        name=name,
+                        cardinality=data.cardinality,
+                        ttl_seconds=data.ttl_seconds,
+                        clear_ttl=data.ttl_seconds is None,
+                        description=data.description,
+                    ),
                 )
             view = predicate_store.register_predicate(
                 conn,
@@ -94,7 +97,7 @@ class WriteService:
                 ctx=ctx,
                 payload={"predicate": name},
             )
-            return view
+            return ctx.finish(conn, view)
 
     def update_predicate(self, project: Project, name: str, patch: PredicatePatch, ctx: WriteContext) -> PredicateView:
         clean = predicate_store.predicate_name(name)
@@ -117,7 +120,7 @@ class WriteService:
                 ctx=ctx,
                 payload={"predicate": clean},
             )
-            return view
+            return ctx.finish(conn, view)
 
     def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
         name = predicate_store.predicate_name(data.predicate)
@@ -191,10 +194,9 @@ class WriteService:
                 ctx=ctx,
                 model=model,
             )
-            return WriteResult(
-                episode_id=episode.id,
-                changes=[change],
-                facts=fact_store.get_facts(conn, change.fact_ids),
+            return ctx.finish(
+                conn,
+                WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
             )
 
     def correct(
@@ -267,8 +269,9 @@ class WriteService:
                 ctx=ctx,
                 model=self._rt.embedder.model_id,
             )
-            return WriteResult(
-                episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)
+            return ctx.finish(
+                conn,
+                WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
             )
 
     def retract(
@@ -314,8 +317,9 @@ class WriteService:
                 ctx=ctx,
                 model=self._rt.embedder.model_id,
             )
-            return WriteResult(
-                episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)
+            return ctx.finish(
+                conn,
+                WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
             )
 
     def _current_version(self, conn: Connection, lineage_id: UUID, requested: UUID) -> UUID:

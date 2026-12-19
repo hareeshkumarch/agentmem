@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import time
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping
@@ -14,6 +15,7 @@ import httpx
 from agentmem import calls, models
 from agentmem.calls import Call, Scope, Value
 from agentmem.errors import AgentMemError
+from agentmem.retry import RetryPolicy, idempotency_headers
 
 DEFAULT_URL = "http://localhost:8000"
 
@@ -318,12 +320,14 @@ class Memory(_Operations):
         session: str | None = None,
         actor: str | None = None,
         timeout: float = 30.0,
+        retry: RetryPolicy | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:
         self._scope = Scope(user=user, agent=agent, session=session)
         self._owns_client = http_client is None
         self._client = http_client or httpx.Client(base_url=url, timeout=timeout)
         self._headers = _headers(api_key, actor)
+        self._retry = retry or RetryPolicy()
 
     def __enter__(self) -> Memory:
         return self
@@ -336,14 +340,21 @@ class Memory(_Operations):
             self._client.close()
 
     def send(self, call: Call, run_id: str | None = None, step: int | None = None) -> Any:
-        response = self._client.request(
-            call.method,
-            call.path,
-            json=call.json,
-            params=call.params or None,
-            headers={**self._headers, **_run_headers(run_id, step)},
-        )
-        return _decode(call, response)
+        headers = {**self._headers, **_run_headers(run_id, step), **idempotency_headers(call)}
+        attempt = 0
+        while True:
+            try:
+                response = self._client.request(
+                    call.method, call.path, json=call.json, params=call.params or None, headers=headers
+                )
+            except httpx.TransportError:
+                if not self._retry.retries_error(attempt):
+                    raise
+            else:
+                if not self._retry.retries_response(attempt, response):
+                    return _decode(call, response)
+            time.sleep(self._retry.delay(attempt))
+            attempt += 1
 
     def _execute(self, call: Call) -> Any:
         return self.send(call)

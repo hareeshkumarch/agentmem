@@ -96,7 +96,7 @@ class IngestService:
             scope_id = resolve_scope(conn, project, scope, create=True)
             duplicate = find_duplicate(conn, scope_id, episode_hash(data.kind, data.author, data.content))
             if duplicate is not None:
-                return WriteResult(episode_id=duplicate, duplicate=True)
+                return ctx.finish(conn, WriteResult(episode_id=duplicate, duplicate=True))
             visible = visible_scope_ids(conn, scope_id)
             if not data.allow_erased:
                 check_episode(
@@ -209,7 +209,7 @@ class IngestService:
                 occurred_at=occurred_at,
             )
             if episode.duplicate:
-                return WriteResult(episode_id=episode.id, duplicate=True)
+                return ctx.finish(conn, WriteResult(episode_id=episode.id, duplicate=True))
             check_episode(
                 conn,
                 project_id=project.id,
@@ -253,11 +253,14 @@ class IngestService:
                     continue
                 changes.append(change)
             touched = [fact_id for change in changes for fact_id in change.fact_ids]
-            return WriteResult(
-                episode_id=episode.id,
-                changes=changes,
-                facts=fact_store.get_facts(conn, list(dict.fromkeys(touched))),
-                skipped=skipped,
+            return ctx.finish(
+                conn,
+                WriteResult(
+                    episode_id=episode.id,
+                    changes=changes,
+                    facts=fact_store.get_facts(conn, list(dict.fromkeys(touched))),
+                    skipped=skipped,
+                ),
             )
 
     def _apply_one(

@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from agentmem_server.domain.enums import Cardinality
+from agentmem_server.domain.enums import Cardinality, ValueType
 from agentmem_server.domain.inputs import FactInput, ObjectInput
 from agentmem_server.domain.models import FactView, ScopeRef, TimeFilter, WriteResult
+from agentmem_server.extraction.base import ExtractedClaim, ExtractionRequest
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store import facts as fact_store
@@ -78,3 +79,33 @@ def db_now(runtime: Runtime) -> datetime:
     assert row is not None
     value: datetime = row["now"]
     return value
+
+
+class ScriptedExtractor:
+    def __init__(self) -> None:
+        self.script: dict[str, list[ExtractedClaim]] = {}
+        self.requests: list[ExtractionRequest] = []
+
+    @property
+    def version(self) -> str:
+        return "scripted-test/1"
+
+    def extract(self, request: ExtractionRequest) -> list[ExtractedClaim]:
+        self.requests.append(request)
+        return self.script.get(request.content, [])
+
+
+def claim(subject: str, predicate: str, obj: str, statement: str, evidence: str, **extra: object) -> ExtractedClaim:
+    return ExtractedClaim.model_validate(
+        {
+            "subject": subject,
+            "predicate": predicate,
+            "cardinality": Cardinality.ONE,
+            "object_entity": obj,
+            "value_type": ValueType.ENTITY,
+            "statement": statement,
+            "confidence": 0.9,
+            "evidence": evidence,
+            **extra,
+        }
+    )

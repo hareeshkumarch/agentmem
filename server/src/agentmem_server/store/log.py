@@ -7,9 +7,11 @@ from typing import Any
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
+from pydantic import BaseModel
 
 from agentmem_server.db.pool import Connection, fetch_one
 from agentmem_server.domain.models import OperationView
+from agentmem_server.store.idempotency import IdempotencyClaim, remember_result
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,11 @@ class WriteContext:
     actor: str = "api"
     run_id: str | None = None
     step: int | None = None
+    idempotency: IdempotencyClaim | None = None
+
+    def finish[T: BaseModel](self, conn: Connection, result: T) -> T:
+        remember_result(conn, self.idempotency, result)
+        return result
 
 
 def record_operation(

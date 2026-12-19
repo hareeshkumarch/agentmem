@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from mcp import Client
 
-from .test_api_sdk import ScriptedExtractor, api_key, claim, client, extractor  # noqa: F401
+from .helpers import ScriptedExtractor, claim
 
 
 def _payload(result) -> dict:
@@ -19,7 +19,7 @@ def _payload(result) -> dict:
     return json.loads(result.content[0].text)
 
 
-def test_mcp_tools_round_trip(client: TestClient, api_key: str, extractor: ScriptedExtractor):  # noqa: F811
+def test_mcp_tools_round_trip(client: TestClient, api_key: str, extractor: ScriptedExtractor):
     text = "My favourite editor is Neovim."
     extractor.script[text] = [
         claim("Hareesh", "favourite_editor", "Neovim", "Hareesh's favourite editor is Neovim.", text)

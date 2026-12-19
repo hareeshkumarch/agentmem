@@ -153,11 +153,18 @@ class EntityService:
                         "aliases": moved_aliases,
                     },
                 )
+                return ctx.finish(
+                    conn,
+                    MergeResult(
+                        operation_id=operation_id,
+                        source=source,
+                        target=target,
+                        moved_facts=moved,
+                        moved_aliases=moved_aliases,
+                    ),
+                )
         except psycopg.errors.ExclusionViolation as exc:
             raise ConflictError("merging would leave two current values for one predicate") from exc
-        return MergeResult(
-            operation_id=operation_id, source=source, target=target, moved_facts=moved, moved_aliases=moved_aliases
-        )
 
     def split(self, project: Project, merge_operation_id: UUID, ctx: WriteContext) -> SplitResult:
         try:
@@ -210,11 +217,14 @@ class EntityService:
                     ctx=ctx,
                     payload={"merge_operation_id": str(merge_operation_id), "source_id": str(source_id)},
                 )
+                return ctx.finish(
+                    conn,
+                    SplitResult(
+                        operation_id=operation_id,
+                        restored=EntityRef(id=source_row["id"], name=source_row["name"], type=source_row["type"]),
+                        moved_facts=moved,
+                        restored_aliases=restored,
+                    ),
+                )
         except psycopg.errors.ExclusionViolation as exc:
             raise ConflictError("splitting would leave two current values for one predicate") from exc
-        return SplitResult(
-            operation_id=operation_id,
-            restored=EntityRef(id=source_row["id"], name=source_row["name"], type=source_row["type"]),
-            moved_facts=moved,
-            restored_aliases=restored,
-        )

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -12,6 +13,7 @@ import httpx
 from agentmem import calls, models
 from agentmem.calls import Call, Scope, Value
 from agentmem.client import DEFAULT_URL, _decode, _fact_body, _headers, _run_headers
+from agentmem.retry import RetryPolicy, idempotency_headers
 
 
 class AsyncMemory:
@@ -25,12 +27,14 @@ class AsyncMemory:
         session: str | None = None,
         actor: str | None = None,
         timeout: float = 30.0,
+        retry: RetryPolicy | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
         self._scope = Scope(user=user, agent=agent, session=session)
         self._owns_client = http_client is None
         self._client = http_client or httpx.AsyncClient(base_url=url, timeout=timeout)
         self._headers = _headers(api_key, actor)
+        self._retry = retry or RetryPolicy()
         self._run_id: str | None = None
         self._step: int | None = None
 
@@ -47,14 +51,21 @@ class AsyncMemory:
     async def send(self, call: Call) -> Any:
         if self._run_id is not None and call.method != "GET":
             self._step = (self._step or 0) + 1
-        response = await self._client.request(
-            call.method,
-            call.path,
-            json=call.json,
-            params=call.params or None,
-            headers={**self._headers, **_run_headers(self._run_id, self._step)},
-        )
-        return _decode(call, response)
+        headers = {**self._headers, **_run_headers(self._run_id, self._step), **idempotency_headers(call)}
+        attempt = 0
+        while True:
+            try:
+                response = await self._client.request(
+                    call.method, call.path, json=call.json, params=call.params or None, headers=headers
+                )
+            except httpx.TransportError:
+                if not self._retry.retries_error(attempt):
+                    raise
+            else:
+                if not self._retry.retries_response(attempt, response):
+                    return _decode(call, response)
+            await asyncio.sleep(self._retry.delay(attempt))
+            attempt += 1
 
     @asynccontextmanager
     async def run(self, run_id: str | None = None, *, start_step: int = 1) -> AsyncIterator[AsyncMemory]:
@@ -63,6 +74,7 @@ class AsyncMemory:
         child._owns_client = False
         child._client = self._client
         child._headers = self._headers
+        child._retry = self._retry
         child._run_id = run_id or f"run-{uuid.uuid4().hex[:12]}"
         child._step = start_step - 1
         yield child

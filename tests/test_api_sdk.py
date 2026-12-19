@@ -1,79 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, datetime
 
 import httpx
 import pytest
 from agentmem import AgentMemError, AsyncMemory, Memory
-from agentmem_server.api.app import create_app
-from agentmem_server.db.pool import Database
-from agentmem_server.domain.enums import Cardinality, Polarity, TimePrecision, ValueType
-from agentmem_server.embeddings.factory import build_embedder
-from agentmem_server.extraction.base import ExtractedClaim, ExtractionRequest
-from agentmem_server.retrieval.tokens import build_counter
-from agentmem_server.services.runtime import Runtime
-from agentmem_server.store.keys import issue_key
-from agentmem_server.store.scopes import ensure_project
+from agentmem_server.domain.enums import Polarity, TimePrecision, ValueType
 from fastapi.testclient import TestClient
 
-from .conftest import make_settings
-
-
-class ScriptedExtractor:
-    def __init__(self) -> None:
-        self.script: dict[str, list[ExtractedClaim]] = {}
-        self.requests: list[ExtractionRequest] = []
-
-    @property
-    def version(self) -> str:
-        return "scripted-test/1"
-
-    def extract(self, request: ExtractionRequest) -> list[ExtractedClaim]:
-        self.requests.append(request)
-        return self.script.get(request.content, [])
-
-
-def claim(subject: str, predicate: str, obj: str, statement: str, evidence: str, **extra: object) -> ExtractedClaim:
-    return ExtractedClaim.model_validate(
-        {
-            "subject": subject,
-            "predicate": predicate,
-            "cardinality": Cardinality.ONE,
-            "object_entity": obj,
-            "value_type": ValueType.ENTITY,
-            "statement": statement,
-            "confidence": 0.9,
-            "evidence": evidence,
-            **extra,
-        }
-    )
-
-
-@pytest.fixture
-def extractor() -> ScriptedExtractor:
-    return ScriptedExtractor()
-
-
-@pytest.fixture
-def client(database_url: str, extractor: ScriptedExtractor) -> Iterator[TestClient]:
-    settings = make_settings(database_url)
-    runtime = Runtime(
-        db=Database(settings),
-        settings=settings,
-        embedder=build_embedder(settings.embedding),
-        extractor=extractor,
-        counter=build_counter(settings.retrieval.token_counter),
-    )
-    with TestClient(create_app(runtime)) as test_client:
-        yield test_client
-
-
-@pytest.fixture
-def api_key(runtime: Runtime) -> str:
-    with runtime.db.transaction() as conn:
-        project = ensure_project(conn, "api-" + datetime.now(UTC).isoformat())
-        return issue_key(conn, project.id, "test")
+from .helpers import ScriptedExtractor, claim
 
 
 @pytest.fixture

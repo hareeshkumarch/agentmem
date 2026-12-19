@@ -6,13 +6,18 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from agentmem_server.api.app import create_app
 from agentmem_server.config import EmbeddingSettings, RetrievalSettings, Settings
 from agentmem_server.db.migrate import migrate
 from agentmem_server.db.pool import Database, connect
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.tokens import build_counter
 from agentmem_server.services.runtime import Runtime
+from agentmem_server.store.keys import issue_key
 from agentmem_server.store.scopes import Project, ensure_project
+from fastapi.testclient import TestClient
+
+from .helpers import ScriptedExtractor
 
 ADMIN_URL = os.environ.get("AGENTMEM_TEST_ADMIN_URL", "postgresql://agentmem:agentmem@localhost:5432/postgres")
 
@@ -65,3 +70,29 @@ def runtime(database_url: str) -> Iterator[Runtime]:
 def project(runtime: Runtime) -> Project:
     with runtime.db.transaction() as conn:
         return ensure_project(conn, "test-" + uuid.uuid4().hex)
+
+
+@pytest.fixture
+def extractor() -> ScriptedExtractor:
+    return ScriptedExtractor()
+
+
+@pytest.fixture
+def client(database_url: str, extractor: ScriptedExtractor) -> Iterator[TestClient]:
+    settings = make_settings(database_url)
+    runtime = Runtime(
+        db=Database(settings),
+        settings=settings,
+        embedder=build_embedder(settings.embedding),
+        extractor=extractor,
+        counter=build_counter(settings.retrieval.token_counter),
+    )
+    with TestClient(create_app(runtime)) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def api_key(runtime: Runtime) -> str:
+    with runtime.db.transaction() as conn:
+        project = ensure_project(conn, "api-" + uuid.uuid4().hex)
+        return issue_key(conn, project.id, "test")

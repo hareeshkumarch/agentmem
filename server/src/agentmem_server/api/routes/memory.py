@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.domain.enums import FactStatus
 from agentmem_server.domain.inputs import CorrectionInput, EpisodeInput, FactInput, RetractionInput
 from agentmem_server.domain.models import EpisodeView, FactView, Model, ScopeRef, TimeFilter, WriteResult
@@ -50,8 +51,12 @@ class ContextBody(ContextRequest):
 
 
 @router.post("/episodes", response_model=WriteResult)
-def ingest_episode(body: EpisodeBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> WriteResult:
-    return services.ingest.ingest(project, body.scope, body.episode, ctx)
+def ingest_episode(
+    body: EpisodeBody, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
+) -> WriteResult:
+    return run_once(
+        services, ctx, response, WriteResult, lambda: services.ingest.ingest(project, body.scope, body.episode, ctx)
+    )
 
 
 @router.get("/episodes", response_model=list[EpisodeView])
@@ -80,8 +85,12 @@ def episode(episode_id: UUID, services: ServicesDep, project: ProjectDep, scope:
 
 
 @router.post("/facts", response_model=WriteResult)
-def remember(body: FactBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep) -> WriteResult:
-    return services.writes.remember(project, body.scope, body.fact, ctx)
+def remember(
+    body: FactBody, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
+) -> WriteResult:
+    return run_once(
+        services, ctx, response, WriteResult, lambda: services.writes.remember(project, body.scope, body.fact, ctx)
+    )
 
 
 @router.get("/facts", response_model=list[FactView])
@@ -130,16 +139,38 @@ def fact(fact_id: UUID, services: ServicesDep, project: ProjectDep, scope: Scope
 
 @router.post("/facts/{fact_id}/correct", response_model=WriteResult)
 def correct(
-    fact_id: UUID, body: CorrectionBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep
+    fact_id: UUID,
+    body: CorrectionBody,
+    services: ServicesDep,
+    project: ProjectDep,
+    ctx: WriteContextDep,
+    response: Response,
 ) -> WriteResult:
-    return services.writes.correct(project, body.scope, fact_id, body.correction, ctx)
+    return run_once(
+        services,
+        ctx,
+        response,
+        WriteResult,
+        lambda: services.writes.correct(project, body.scope, fact_id, body.correction, ctx),
+    )
 
 
 @router.post("/facts/{fact_id}/retract", response_model=WriteResult)
 def retract(
-    fact_id: UUID, body: RetractionBody, services: ServicesDep, project: ProjectDep, ctx: ContextDep
+    fact_id: UUID,
+    body: RetractionBody,
+    services: ServicesDep,
+    project: ProjectDep,
+    ctx: WriteContextDep,
+    response: Response,
 ) -> WriteResult:
-    return services.writes.retract(project, body.scope, fact_id, body.retraction, ctx)
+    return run_once(
+        services,
+        ctx,
+        response,
+        WriteResult,
+        lambda: services.writes.retract(project, body.scope, fact_id, body.retraction, ctx),
+    )
 
 
 @router.post("/search", response_model=SearchResponse)

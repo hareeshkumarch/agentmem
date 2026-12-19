@@ -76,6 +76,7 @@ class SearchResult(_Model):
     hits: list[SearchHit]
     read_id: str
     memory_version: str
+    degraded: list[str] = []
 
 
 class ContextResult(_Model):
@@ -86,6 +87,7 @@ class ContextResult(_Model):
     omitted: int
     read_id: str
     memory_version: str
+    degraded: list[str] = []
 
 
 class Entity(_Model):

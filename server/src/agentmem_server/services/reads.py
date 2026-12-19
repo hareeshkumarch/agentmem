@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import Field
 
+from agentmem_server.domain.errors import ProviderError
 from agentmem_server.domain.models import FactFilter, FactView, Model, ScopeRef, TimeFilter
 from agentmem_server.domain.values import ensure_aware
 from agentmem_server.retrieval.packing import fact_line, pack
@@ -15,6 +18,8 @@ from agentmem_server.store import facts as fact_store
 from agentmem_server.store.changes import current_version
 from agentmem_server.store.log import WriteContext, record_read, register_run
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+
+logger = logging.getLogger("agentmem.reads")
 
 
 class SearchRequest(Model):
@@ -28,6 +33,7 @@ class SearchResponse(Model):
     hits: list[SearchHit]
     read_id: str
     memory_version: str
+    degraded: list[str] = Field(default_factory=list)
 
 
 class ContextRequest(Model):
@@ -46,6 +52,7 @@ class ContextResponse(Model):
     omitted: int
     read_id: str
     memory_version: str
+    degraded: list[str] = Field(default_factory=list)
 
 
 def _normalized(time: TimeFilter) -> TimeFilter:
@@ -64,6 +71,13 @@ class ReadService:
         settings = self._rt.settings.retrieval
         return min(requested or settings.default_k, settings.max_k)
 
+    def _query_vector(self, query: str) -> tuple[Sequence[float] | None, list[str]]:
+        try:
+            return self._rt.embedder.embed([query])[0], []
+        except ProviderError as exc:
+            logger.warning("embedding failed, searching without vectors: %s", exc)
+            return None, [f"vector search skipped: {exc}"]
+
     def _prepare(self, project: Project, scope: ScopeRef, ctx: WriteContext) -> tuple[UUID, list[UUID]]:
         with self._rt.db.transaction() as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
@@ -75,7 +89,7 @@ class ReadService:
 
     def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
         time = _normalized(request.time)
-        vector = self._rt.embedder.embed([request.query])[0]
+        vector, degraded = self._query_vector(request.query)
         scope_id, visible = self._prepare(project, scope, ctx)
         with self._rt.db.snapshot() as conn:
             hits = search_facts(
@@ -101,11 +115,13 @@ class ReadService:
                 known_at=time.known_at,
                 fact_ids=[hit.fact.id for hit in hits],
             )
-            return SearchResponse(hits=hits, read_id=str(read_id), memory_version=current_version(conn).encode())
+            return SearchResponse(
+                hits=hits, read_id=str(read_id), memory_version=current_version(conn).encode(), degraded=degraded
+            )
 
     def context(self, project: Project, scope: ScopeRef, request: ContextRequest, ctx: WriteContext) -> ContextResponse:
         time = _normalized(request.time)
-        vector = self._rt.embedder.embed([request.query])[0]
+        vector, degraded = self._query_vector(request.query)
         retrieval = self._rt.settings.retrieval
         reference = time.as_of or time.known_at or datetime.now(UTC)
         scope_id, visible = self._prepare(project, scope, ctx)
@@ -150,6 +166,7 @@ class ReadService:
             )
             return ContextResponse(
                 memory_version=current_version(conn).encode(),
+                degraded=degraded,
                 text=packed.text,
                 tokens=packed.tokens,
                 token_counter=self._rt.counter.name,

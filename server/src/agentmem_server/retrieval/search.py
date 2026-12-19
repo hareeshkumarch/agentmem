@@ -165,7 +165,7 @@ def search_facts(
     time: TimeFilter,
     k: int,
     model: str,
-    vector: Sequence[float],
+    vector: Sequence[float] | None,
     settings: RetrievalSettings,
     reference_time: datetime,
     index_dimensions: int | None = None,
@@ -176,13 +176,14 @@ def search_facts(
     predicates = [predicate_name(name) for name in filters.predicates or []] if filters is not None else []
     clause = fact_store.fact_clause(time, filters, predicates=predicates)
     entity_ids = entities_named_in(conn, visible, query, settings.entity_match_threshold)
-    vector_ids = (
-        _indexed_vector_ranked(conn, visible, clause, model, vector, pool, index_dimensions, settings)
-        if index_dimensions is not None and estimated_embeddings(conn) >= settings.vector_index_min_rows
-        else None
-    )
+    vector_ids: list[UUID] | None = None
+    if vector is not None:
+        if index_dimensions is not None and estimated_embeddings(conn) >= settings.vector_index_min_rows:
+            vector_ids = _indexed_vector_ranked(conn, visible, clause, model, vector, pool, index_dimensions, settings)
+        if vector_ids is None:
+            vector_ids = _vector_ranked(conn, visible, clause, model, vector, pool)
     ranked = {
-        "vector": vector_ids if vector_ids is not None else _vector_ranked(conn, visible, clause, model, vector, pool),
+        "vector": vector_ids or [],
         "text": _text_ranked(conn, visible, clause, query_terms(query), pool),
         "fuzzy": _fuzzy_ranked(conn, visible, clause, query, settings.fuzzy_threshold, pool),
         "entity": _entity_ranked(conn, visible, clause, entity_ids, query, pool),

@@ -127,6 +127,13 @@ def retry_job(job_id: UUID) -> Call:
     return Call("POST", f"/v1/jobs/{job_id}/retry", models.Job)
 
 
+def runs(parent_run_id: str | None, limit: int) -> Call:
+    params: dict[str, Any] = {"limit": limit}
+    if parent_run_id is not None:
+        params["parent"] = parent_run_id
+    return Call("GET", "/v1/runs", models.RunSummary, many=True, params=params)
+
+
 def memory_version() -> Call:
     return Call("GET", "/v1/version", models.Version)
 

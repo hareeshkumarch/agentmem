@@ -55,6 +55,7 @@ class ClaimedJob:
     step: int | None
     attempts: int
     max_attempts: int
+    parent_run_id: str | None
 
 
 _COLUMNS = (
@@ -79,12 +80,24 @@ def enqueue(
     run_id: str | None,
     step: int | None,
     max_attempts: int,
+    parent_run_id: str | None = None,
 ) -> JobView:
     row = fetch_one(
         conn,
-        "INSERT INTO jobs (project_id, kind, scope, payload, request_hash, actor, run_id, step, max_attempts) "
-        f"VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING {_COLUMNS}",
-        (project_id, kind, Jsonb(scope), Jsonb(payload), request_hash, actor, run_id, step, max_attempts),
+        "INSERT INTO jobs (project_id, kind, scope, payload, request_hash, actor, run_id, step, max_attempts, "
+        f"parent_run_id) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING {_COLUMNS}",
+        (
+            project_id,
+            kind,
+            Jsonb(scope),
+            Jsonb(payload),
+            request_hash,
+            actor,
+            run_id,
+            step,
+            max_attempts,
+            parent_run_id,
+        ),
     )
     return _view(row)
 
@@ -126,7 +139,8 @@ def claim_next(conn: Connection, worker: str, lease_seconds: float) -> ClaimedJo
         " SELECT id FROM jobs WHERE (status = 'queued' AND run_after <= clock_timestamp())"
         " OR (status = 'running' AND lease_until < clock_timestamp())"
         " ORDER BY run_after, created_at, id FOR UPDATE SKIP LOCKED LIMIT 1"
-        ") RETURNING id, project_id, kind, scope, payload, request_hash, actor, run_id, step, attempts, max_attempts",
+        ") RETURNING id, project_id, kind, scope, payload, request_hash, actor, run_id, step, attempts, max_attempts, "
+        "parent_run_id",
         (worker, lease_seconds),
     ).fetchone()
     return ClaimedJob(**row) if row is not None else None

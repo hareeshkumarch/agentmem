@@ -13,7 +13,7 @@ from agentmem_server.services.expiry import sweep_expired
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.changes import current_version
-from agentmem_server.store.log import WriteContext, record_read
+from agentmem_server.store.log import WriteContext, record_read, register_run
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
 
 
@@ -68,6 +68,7 @@ class ReadService:
         with self._rt.db.transaction() as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             visible = visible_scope_ids(conn, scope_id)
+            register_run(conn, project.id, ctx)
             if self._rt.settings.retrieval.expire_on_read:
                 sweep_expired(conn, project.id, visible, ctx)
         return scope_id, list(visible)

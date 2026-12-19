@@ -60,6 +60,7 @@ def get_context(
     x_agentmem_run: Annotated[str | None, Header()] = None,
     x_agentmem_step: Annotated[str | None, Header()] = None,
     x_agentmem_actor: Annotated[str | None, Header()] = None,
+    x_agentmem_parent_run: Annotated[str | None, Header(max_length=200)] = None,
 ) -> WriteContext:
     step: int | None = None
     if x_agentmem_step is not None:
@@ -71,7 +72,8 @@ def get_context(
             raise ValidationFailedError("X-Agentmem-Step cannot be negative")
     run = x_agentmem_run.strip() if x_agentmem_run else None
     actor = x_agentmem_actor.strip() if x_agentmem_actor and x_agentmem_actor.strip() else "api"
-    return WriteContext(actor=actor, run_id=run or None, step=step)
+    parent = x_agentmem_parent_run.strip() if x_agentmem_parent_run else None
+    return WriteContext(actor=actor, run_id=run or None, step=step, parent_run_id=parent or None)
 
 
 ContextDep = Annotated[WriteContext, Depends(get_context)]

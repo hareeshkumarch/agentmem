@@ -55,6 +55,7 @@ class JobService:
                 request_hash=_request_hash(scope_body, payload),
                 actor=ctx.actor,
                 run_id=ctx.run_id,
+                parent_run_id=ctx.parent_run_id,
                 step=ctx.step,
                 max_attempts=self._rt.settings.jobs.max_attempts,
             )
@@ -139,7 +140,9 @@ class JobWorker:
         if stored is not None:
             self._finish(job, JobStatus.SUCCEEDED, result=stored)
             return True
-        ctx = WriteContext(actor=job.actor, run_id=job.run_id, step=job.step, idempotency=claim)
+        ctx = WriteContext(
+            actor=job.actor, run_id=job.run_id, step=job.step, idempotency=claim, parent_run_id=job.parent_run_id
+        )
         checkpoint = self._checkpoint(job)
         try:
             checkpoint()

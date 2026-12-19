@@ -306,3 +306,14 @@ class BatchResult(_Model):
     items: list[BatchItem]
     applied: int
     atomic: bool
+
+
+class RunSummary(_Model):
+    run_id: str
+    parent_run_id: str | None
+    children: int
+    first_at: datetime
+    last_at: datetime
+    max_step: int | None
+    reads: int
+    operations: int

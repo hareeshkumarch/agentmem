@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.domain.errors import ConflictError, ValidationFailedError
 from agentmem_server.domain.models import OperationView
 from agentmem_server.store.idempotency import IdempotencyClaim, remember_result
 
@@ -20,10 +21,46 @@ class WriteContext:
     run_id: str | None = None
     step: int | None = None
     idempotency: IdempotencyClaim | None = None
+    parent_run_id: str | None = None
 
     def finish[T: BaseModel](self, conn: Connection, result: T) -> T:
         remember_result(conn, self.idempotency, result)
         return result
+
+
+def register_run(conn: Connection, project_id: UUID, ctx: WriteContext) -> None:
+    if ctx.run_id is None:
+        if ctx.parent_run_id is not None:
+            raise ValidationFailedError("a parent run needs a run id too")
+        return
+    if ctx.parent_run_id == ctx.run_id:
+        raise ValidationFailedError("a run cannot be its own parent")
+    conn.execute(
+        "INSERT INTO runs (project_id, run_id, parent_run_id) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+        (project_id, ctx.run_id, ctx.parent_run_id),
+    )
+    if ctx.parent_run_id is None:
+        return
+    row = fetch_one(
+        conn,
+        "WITH RECURSIVE chain AS ("
+        " SELECT run_id, parent_run_id, 1 AS depth FROM runs WHERE project_id = %s AND run_id = %s"
+        " UNION ALL SELECT r.run_id, r.parent_run_id, c.depth + 1 FROM runs r JOIN chain c"
+        " ON r.project_id = %s AND r.run_id = c.parent_run_id WHERE c.depth < 1000"
+        ") SELECT (SELECT parent_run_id FROM runs WHERE project_id = %s AND run_id = %s) AS current_parent,"
+        " EXISTS (SELECT 1 FROM chain WHERE run_id = %s) AS loops",
+        (project_id, ctx.parent_run_id, project_id, project_id, ctx.run_id, ctx.run_id),
+    )
+    current = row["current_parent"]
+    if current is not None and current != ctx.parent_run_id:
+        raise ConflictError(f"run {ctx.run_id!r} already belongs to parent run {current!r}")
+    if row["loops"]:
+        raise ConflictError(f"making {ctx.parent_run_id!r} the parent of {ctx.run_id!r} would create a loop")
+    if current is None:
+        conn.execute(
+            "UPDATE runs SET parent_run_id = %s WHERE project_id = %s AND run_id = %s AND parent_run_id IS NULL",
+            (ctx.parent_run_id, project_id, ctx.run_id),
+        )
 
 
 def record_operation(
@@ -37,6 +74,7 @@ def record_operation(
     fact_ids: Sequence[UUID] = (),
     payload: dict[str, Any] | None = None,
 ) -> UUID:
+    register_run(conn, project_id, ctx)
     row = fetch_one(
         conn,
         "INSERT INTO operations (project_id, scope_id, kind, actor, run_id, step, rule, fact_ids, payload) "

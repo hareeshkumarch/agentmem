@@ -53,7 +53,7 @@ def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID],
             scope_id=row["scope_id"],
             kind=OperationKind.EXPIRE.value,
             rule=f"expire: {row['predicate']} has a time to live",
-            ctx=WriteContext(actor="expiry", run_id=ctx.run_id, step=ctx.step),
+            ctx=WriteContext(actor="expiry", run_id=ctx.run_id, step=ctx.step, parent_run_id=ctx.parent_run_id),
             fact_ids=[row["id"], version],
             payload={"predicate": row["predicate"], "expires_at": still_due["expires_at"].isoformat()},
         )

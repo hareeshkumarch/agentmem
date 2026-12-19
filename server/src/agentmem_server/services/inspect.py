@@ -59,6 +59,8 @@ class FactProvenance(Model):
 
 class RunSummary(Model):
     run_id: str
+    parent_run_id: str | None
+    children: int
     first_at: datetime
     last_at: datetime
     max_step: int | None
@@ -204,17 +206,21 @@ class InspectService:
             ).fetchall()
         return [operation_from_row(row) for row in rows]
 
-    def runs(self, project: Project, limit: int) -> list[RunSummary]:
+    def runs(self, project: Project, limit: int, parent_run_id: str | None = None) -> list[RunSummary]:
         with self._rt.db.snapshot() as conn:
             rows = conn.execute(
-                "SELECT run_id, min(at) AS first_at, max(at) AS last_at, max(step) AS max_step, "
-                "count(*) FILTER (WHERE source = 'read') AS reads, count(*) FILTER (WHERE source = 'op') AS operations "
+                "SELECT e.run_id, r.parent_run_id, min(at) AS first_at, max(at) AS last_at, max(step) AS max_step, "
+                "count(*) FILTER (WHERE source = 'read') AS reads, "
+                "count(*) FILTER (WHERE source = 'op') AS operations, "
+                "(SELECT count(*) FROM runs c WHERE c.project_id = %s AND c.parent_run_id = e.run_id) AS children "
                 "FROM (SELECT run_id, step, at, 'read' AS source FROM reads "
                 "WHERE project_id = %s AND run_id IS NOT NULL "
                 "UNION ALL SELECT run_id, step, at, 'op' FROM operations "
                 "WHERE project_id = %s AND run_id IS NOT NULL) e "
-                "GROUP BY run_id ORDER BY max(at) DESC LIMIT %s",
-                (project.id, project.id, limit),
+                "LEFT JOIN runs r ON r.project_id = %s AND r.run_id = e.run_id "
+                "WHERE (%s::text IS NULL OR r.parent_run_id = %s) "
+                "GROUP BY e.run_id, r.parent_run_id ORDER BY max(at) DESC LIMIT %s",
+                (project.id, project.id, project.id, project.id, parent_run_id, parent_run_id, limit),
             ).fetchall()
         return [RunSummary(**row) for row in rows]
 

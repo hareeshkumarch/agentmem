@@ -78,9 +78,12 @@ def operations(
 
 @router.get("/runs", response_model=list[RunSummary])
 def runs(
-    services: ServicesDep, project: ProjectDep, limit: Annotated[int, Query(ge=1, le=500)] = 50
+    services: ServicesDep,
+    project: ProjectDep,
+    limit: Annotated[int, Query(ge=1, le=500)] = 50,
+    parent: Annotated[str | None, Query(max_length=200)] = None,
 ) -> list[RunSummary]:
-    return services.inspect.runs(project, limit)
+    return services.inspect.runs(project, limit, parent)
 
 
 @router.get("/runs/{run_id}/steps/{step}", response_model=StepView)

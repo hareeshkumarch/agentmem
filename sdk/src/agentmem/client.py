@@ -29,10 +29,12 @@ def _headers(api_key: str | None, actor: str | None) -> dict[str, str]:
     return headers
 
 
-def _run_headers(run_id: str | None, step: int | None) -> dict[str, str]:
+def _run_headers(run_id: str | None, step: int | None, parent_run_id: str | None = None) -> dict[str, str]:
     headers: dict[str, str] = {}
     if run_id is not None:
         headers["X-Agentmem-Run"] = run_id
+    if parent_run_id is not None:
+        headers["X-Agentmem-Parent-Run"] = parent_run_id
     if step is not None:
         headers["X-Agentmem-Step"] = str(step)
     return headers
@@ -403,8 +405,10 @@ class Memory(_Operations):
         if self._owns_client:
             self._client.close()
 
-    def send(self, call: Call, run_id: str | None = None, step: int | None = None) -> Any:
-        headers = {**self._headers, **_run_headers(run_id, step), **idempotency_headers(call)}
+    def send(
+        self, call: Call, run_id: str | None = None, step: int | None = None, parent_run_id: str | None = None
+    ) -> Any:
+        headers = {**self._headers, **_run_headers(run_id, step, parent_run_id), **idempotency_headers(call)}
         attempt = 0
         while True:
             try:
@@ -424,8 +428,12 @@ class Memory(_Operations):
         return self.send(call)
 
     @contextmanager
-    def run(self, run_id: str | None = None, *, start_step: int = 1) -> Iterator[Run]:
-        yield Run(self, run_id or f"run-{uuid.uuid4().hex[:12]}", start_step)
+    def run(self, run_id: str | None = None, *, start_step: int = 1, parent_run_id: str | None = None) -> Iterator[Run]:
+        yield Run(self, run_id or f"run-{uuid.uuid4().hex[:12]}", start_step, parent_run_id)
+
+    def runs(self, *, parent_run_id: str | None = None, limit: int = 50) -> list[models.RunSummary]:
+        result: list[models.RunSummary] = self.send(calls.runs(parent_run_id, limit))
+        return result
 
     def step(self, run_id: str, number: int) -> models.StepView:
         result: models.StepView = self.send(calls.step(run_id, number))
@@ -443,15 +451,19 @@ class Memory(_Operations):
 
 
 class Run(_Operations):
-    def __init__(self, memory: Memory, run_id: str, start_step: int) -> None:
+    def __init__(self, memory: Memory, run_id: str, start_step: int, parent_run_id: str | None = None) -> None:
         self._memory = memory
         self._scope = memory._scope
         self.run_id = run_id
+        self.parent_run_id = parent_run_id
         self._counter = itertools.count(start_step)
         self.step = start_step - 1
 
+    def child(self, run_id: str | None = None, *, start_step: int = 1) -> Run:
+        return Run(self._memory, run_id or f"run-{uuid.uuid4().hex[:12]}", start_step, self.run_id)
+
     def _execute(self, call: Call) -> Any:
         if call.method == "GET":
-            return self._memory.send(call, self.run_id, self.step if self.step >= 0 else None)
+            return self._memory.send(call, self.run_id, self.step if self.step >= 0 else None, self.parent_run_id)
         self.step = next(self._counter)
-        return self._memory.send(call, self.run_id, self.step)
+        return self._memory.send(call, self.run_id, self.step, self.parent_run_id)

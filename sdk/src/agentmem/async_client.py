@@ -37,6 +37,7 @@ class AsyncMemory:
         self._headers = _headers(api_key, actor)
         self._retry = retry or RetryPolicy()
         self._run_id: str | None = None
+        self._parent_run_id: str | None = None
         self._step: int | None = None
 
     async def __aenter__(self) -> AsyncMemory:
@@ -52,7 +53,11 @@ class AsyncMemory:
     async def send(self, call: Call) -> Any:
         if self._run_id is not None and call.method != "GET":
             self._step = (self._step or 0) + 1
-        headers = {**self._headers, **_run_headers(self._run_id, self._step), **idempotency_headers(call)}
+        headers = {
+            **self._headers,
+            **_run_headers(self._run_id, self._step, self._parent_run_id),
+            **idempotency_headers(call),
+        }
         attempt = 0
         while True:
             try:
@@ -69,7 +74,9 @@ class AsyncMemory:
             attempt += 1
 
     @asynccontextmanager
-    async def run(self, run_id: str | None = None, *, start_step: int = 1) -> AsyncIterator[AsyncMemory]:
+    async def run(
+        self, run_id: str | None = None, *, start_step: int = 1, parent_run_id: str | None = None
+    ) -> AsyncIterator[AsyncMemory]:
         child = AsyncMemory.__new__(AsyncMemory)
         child._scope = self._scope
         child._owns_client = False
@@ -78,6 +85,7 @@ class AsyncMemory:
         child._retry = self._retry
         child._run_id = run_id or f"run-{uuid.uuid4().hex[:12]}"
         child._step = start_step - 1
+        child._parent_run_id = parent_run_id if parent_run_id is not None else self._run_id
         yield child
 
     @property

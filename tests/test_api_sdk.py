@@ -251,3 +251,29 @@ def test_async_client(client: TestClient, api_key: str):
             assert report.verified
 
     anyio.run(scenario)
+
+
+def test_erased_content_is_not_re_extracted(memory: Memory, extractor: ScriptedExtractor):
+    first = "My home address is 12 Baker Street."
+    again = "Reminder: home address 12 Baker Street."
+    address = claim(
+        "Hareesh",
+        "home_address",
+        "x",
+        "Hareesh's home address is 12 Baker Street.",
+        "12 Baker Street",
+        value_type=ValueType.STRING,
+        object_entity=None,
+        object_value="12 Baker Street",
+    )
+    extractor.script[first] = [address]
+    extractor.script[again] = [address]
+    stored = memory.remember(first, author="Hareesh")
+    fact_id = stored.changes[0].result_fact_id
+    assert memory.forget(fact_id=fact_id).verified
+    with pytest.raises(AgentMemError) as error:
+        memory.remember(first, author="Hareesh")
+    assert error.value.status_code == 409 and error.value.code == "erased_content"
+    result = memory.remember(again, author="Hareesh")
+    assert result.changes == [] and "erased" in result.skipped[0]
+    assert memory.facts(predicate="home_address", include_history=True) == []

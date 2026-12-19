@@ -5,7 +5,9 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from agentmem_server.domain.enums import Cardinality, EpisodeKind, EraseTargetKind, FactStatus
+from agentmem_server.domain.errors import ErasedContentError
 from agentmem_server.domain.inputs import RetractionInput
 from agentmem_server.domain.models import TimeFilter
 from agentmem_server.services.erase import EraseRequest, EraseService
@@ -89,9 +91,21 @@ def test_random_histories_keep_bitemporal_invariants(runtime, ops):
     erase = EraseService(runtime)
     snapshots: list[tuple[datetime, set[tuple[object, ...]]]] = []
     erased: set[object] = set()
+    fenced: set[str] = set()
     for op in ops:
         history = current(runtime, project, "home", TimeFilter(include_history=True))
-        if isinstance(op, Assert):
+        if isinstance(op, Assert | Negate) and op.value in fenced:
+            with pytest.raises(ErasedContentError):
+                remember(
+                    runtime,
+                    project,
+                    "home",
+                    value=op.value,
+                    start=_at(op.day),
+                    cardinality=Cardinality.ONE,
+                    negate=isinstance(op, Negate),
+                )
+        elif isinstance(op, Assert):
             result = remember(
                 runtime,
                 project,
@@ -136,6 +150,7 @@ def test_random_histories_keep_bitemporal_invariants(runtime, ops):
             if not history:
                 continue
             target = history[op.pick % len(history)]
+            fenced.add(target.object.display)
             report = erase.erase(
                 project, USER, EraseRequest(target=EraseTargetKind.FACT, fact_id=target.id), WriteContext()
             )

@@ -30,6 +30,7 @@ from agentmem_server.domain.values import (
     infer_value_type,
 )
 from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
+from agentmem_server.services.fencing import check_claim
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
@@ -145,6 +146,18 @@ class WriteService:
             statement = data.statement or _default_statement(
                 subject.name, name, _resolved_display(obj), negate=data.negate
             )
+            check_claim(
+                conn,
+                project_id=project.id,
+                scope_id=scope_id,
+                visible=visible,
+                subject=subject.name,
+                predicate=name,
+                obj=_resolved_display(obj) or None,
+                statement=statement,
+                allow=data.allow_erased,
+                ctx=ctx,
+            )
             statement_vector = vectors.get(statement) or self._rt.embedder.embed([statement])[0]
             episode = store_episode(
                 conn,
@@ -208,6 +221,18 @@ class WriteService:
             obj = self._object(conn, target_scope, visible, data.object, names, vectors)
             statement = data.statement or _default_statement(
                 target.subject.name, target.predicate, _resolved_display(obj), negate=False
+            )
+            check_claim(
+                conn,
+                project_id=project.id,
+                scope_id=target_scope,
+                visible=visible,
+                subject=target.subject.name,
+                predicate=target.predicate,
+                obj=_resolved_display(obj) or None,
+                statement=statement,
+                allow=data.allow_erased,
+                ctx=ctx,
             )
             statement_vector = vectors.get(statement) or self._rt.embedder.embed([statement])[0]
             episode = store_episode(

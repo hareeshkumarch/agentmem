@@ -42,6 +42,7 @@ class FactInput(Model):
     author: str | None = Field(default=None, max_length=200)
     cardinality: Cardinality | None = None
     negate: bool = False
+    allow_erased: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> FactInput:
@@ -61,6 +62,7 @@ class CorrectionInput(Model):
     source_kind: EpisodeKind = EpisodeKind.USER_MESSAGE
     source_text: str | None = Field(default=None, min_length=1, max_length=100_000)
     author: str | None = Field(default=None, max_length=200)
+    allow_erased: bool = False
 
 
 class RetractionInput(Model):
@@ -77,6 +79,7 @@ class EpisodeInput(Model):
     occurred_at: datetime | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     extract: bool = True
+    allow_erased: bool = False
 
 
 class PredicateInput(Model):

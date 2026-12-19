@@ -11,11 +11,19 @@ from psycopg.types.json import Jsonb
 from pydantic import Field, model_validator
 
 from agentmem_server.db.pool import Connection, fetch_one
-from agentmem_server.domain.enums import EraseTargetKind, OperationKind
+from agentmem_server.domain.enums import EraseTargetKind, OperationKind, ValueType
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
+from agentmem_server.domain.fingerprints import (
+    FenceKind,
+    claim_fingerprint,
+    entity_fingerprint,
+    episode_fingerprint,
+    statement_fingerprint,
+)
 from agentmem_server.domain.models import Model, ScopeRef
-from agentmem_server.domain.values import content_hash, normalize_text
+from agentmem_server.domain.values import content_hash, display_value, normalize_text
 from agentmem_server.services.runtime import Runtime
+from agentmem_server.store.fences import add_fences
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_scope, subtree_scope_ids, visible_scope_ids
 
@@ -66,6 +74,7 @@ class ErasePlan:
     scan_scopes: list[UUID]
     fact_ids: set[UUID] = field(default_factory=set)
     entity_ids: set[UUID] = field(default_factory=set)
+    target_entity_ids: set[UUID] = field(default_factory=set)
     delete_episode_ids: set[UUID] = field(default_factory=set)
     redactions: dict[UUID, list[tuple[int, int]]] = field(default_factory=dict)
     scope_ids: list[UUID] = field(default_factory=list)
@@ -229,6 +238,7 @@ class EraseService:
             if entity is None:
                 raise NotFoundError("entity not found in this scope")
             plan.entity_ids.add(entity["id"])
+            plan.target_entity_ids.add(entity["id"])
             for alias in conn.execute(
                 "SELECT alias FROM entity_aliases WHERE entity_id = %s", (entity["id"],)
             ).fetchall():
@@ -288,6 +298,7 @@ class EraseService:
             (subtree, normalize_text(text)),
         ).fetchall():
             plan.entity_ids.add(row["id"])
+            plan.target_entity_ids.add(row["id"])
         if plan.entity_ids:
             plan.fact_ids.update(
                 row["id"]
@@ -525,6 +536,12 @@ class EraseService:
         ).fetchall()
         for row in episode_rows:
             self._tombstone(conn, erasure_id, project, row["scope_id"], "episode", row["id"], row["content"])
+        add_fences(
+            conn,
+            erasure_id=erasure_id,
+            project_id=project.id,
+            entries=self._fence_entries(conn, project, request, plan),
+        )
         reads = self._reads_to_redact(conn, project, plan)
         deleted = {
             "facts": conn.execute("DELETE FROM facts WHERE id = ANY(%s)", (list(plan.fact_ids),)).rowcount,
@@ -576,6 +593,42 @@ class EraseService:
             "scopes": set(plan.scope_ids),
         }
         return deleted, redacted, erasure_id, erased_ids
+
+    def _fence_entries(
+        self, conn: Connection, project: Project, request: EraseRequest, plan: ErasePlan
+    ) -> list[tuple[UUID, FenceKind, str]]:
+        entries: list[tuple[UUID, FenceKind, str]] = []
+        if request.target is EraseTargetKind.SCOPE:
+            parent = conn.execute("SELECT parent_id FROM scopes WHERE id = %s", (plan.scope_id,)).fetchone()
+            fence_scope = parent["parent_id"] if parent is not None and parent["parent_id"] else plan.scope_id
+            for row in conn.execute(
+                "SELECT content FROM episodes WHERE id = ANY(%s)", (list(plan.delete_episode_ids),)
+            ).fetchall():
+                entries.append((fence_scope, FenceKind.EPISODE, episode_fingerprint(row["content"])))
+            return entries
+        for row in conn.execute(
+            "SELECT f.scope_id, f.statement, f.predicate, f.value_type, f.object_value, s.name AS subject_name, "
+            "o.name AS object_name FROM facts f JOIN entities s ON s.id = f.subject_id "
+            "LEFT JOIN entities o ON o.id = f.object_entity_id WHERE f.id = ANY(%s)",
+            (list(plan.fact_ids),),
+        ).fetchall():
+            entries.append((row["scope_id"], FenceKind.STATEMENT, statement_fingerprint(row["statement"])))
+            value_type = ValueType(row["value_type"])
+            shown = (
+                row["object_name"] if value_type is ValueType.ENTITY else display_value(value_type, row["object_value"])
+            )
+            entries.append(
+                (row["scope_id"], FenceKind.CLAIM, claim_fingerprint(row["subject_name"], row["predicate"], shown))
+            )
+        for row in conn.execute(
+            "SELECT a.scope_id, a.alias FROM entity_aliases a WHERE a.entity_id = ANY(%s)",
+            (list(plan.target_entity_ids),),
+        ).fetchall():
+            entries.append((row["scope_id"], FenceKind.ENTITY, entity_fingerprint(row["alias"])))
+        episode_ids = list(plan.delete_episode_ids | set(plan.redactions))
+        for row in conn.execute("SELECT scope_id, content FROM episodes WHERE id = ANY(%s)", (episode_ids,)).fetchall():
+            entries.append((row["scope_id"], FenceKind.EPISODE, episode_fingerprint(row["content"])))
+        return entries
 
     def _tombstone(
         self,

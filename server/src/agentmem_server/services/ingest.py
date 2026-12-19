@@ -14,7 +14,12 @@ from agentmem_server.domain.enums import (
     TimePrecision,
     ValueType,
 )
-from agentmem_server.domain.errors import ConflictError, ProviderNotConfiguredError, ValidationFailedError
+from agentmem_server.domain.errors import (
+    ConflictError,
+    ErasedContentError,
+    ProviderNotConfiguredError,
+    ValidationFailedError,
+)
 from agentmem_server.domain.inputs import EpisodeInput
 from agentmem_server.domain.models import AppliedChange, PredicateView, ScopeRef, TimeFilter, WriteResult
 from agentmem_server.domain.values import coerce_value, ensure_aware, normalize_text, value_key
@@ -28,6 +33,7 @@ from agentmem_server.extraction.base import (
 from agentmem_server.resolver.rules import ObjectKey
 from agentmem_server.retrieval.search import search_facts
 from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
+from agentmem_server.services.fencing import check_claim, check_episode
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
@@ -91,6 +97,16 @@ class IngestService:
             if duplicate is not None:
                 return WriteResult(episode_id=duplicate, duplicate=True)
             visible = visible_scope_ids(conn, scope_id)
+            if not data.allow_erased:
+                check_episode(
+                    conn,
+                    project_id=project.id,
+                    scope_id=scope_id,
+                    visible=visible,
+                    content=data.content,
+                    allow=False,
+                    ctx=ctx,
+                )
             related = self._related(conn, visible, data.content) if extractor is not None else []
             known = [
                 KnownPredicate(name=item.name, cardinality=item.cardinality, description=item.description)
@@ -190,6 +206,15 @@ class IngestService:
             )
             if episode.duplicate:
                 return WriteResult(episode_id=episode.id, duplicate=True)
+            check_episode(
+                conn,
+                project_id=project.id,
+                scope_id=scope_id,
+                visible=visible,
+                content=data.content,
+                allow=data.allow_erased,
+                ctx=ctx,
+            )
             record_operation(
                 conn,
                 project_id=project.id,
@@ -219,7 +244,7 @@ class IngestService:
                             vectors,
                             extractor_version,
                         )
-                except (ValidationFailedError, ConflictError) as exc:
+                except (ValidationFailedError, ConflictError, ErasedContentError) as exc:
                     skipped.append(f"claim {index}: {exc}")
                     continue
                 changes.append(change)
@@ -289,6 +314,18 @@ class IngestService:
                 obj = ResolvedObject(claim.value_type, None, coerce_value(claim.object_value, claim.value_type))
             if claim.replaces_value:
                 replaces = value_key(claim.value_type, coerce_value(claim.replaces_value, claim.value_type))
+        check_claim(
+            conn,
+            project_id=project.id,
+            scope_id=scope_id,
+            visible=visible,
+            subject=subject.name,
+            predicate=predicate.name,
+            obj=obj.entity.name if obj is not None and obj.entity is not None else claim.object_value,
+            statement=claim.statement,
+            allow=data.allow_erased,
+            ctx=ctx,
+        )
         resolved = ResolvedClaim(
             subject=subject,
             predicate=predicate,

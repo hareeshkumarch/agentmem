@@ -84,6 +84,7 @@ class OperationKind(StrEnum):
     RETRACT = "retract"
     EXPIRE = "expire"
     ERASE = "erase"
+    ERASE_OVERRIDE = "erase_override"
     NOOP = "noop"
     EPISODE = "episode"
     ENTITY_CREATE = "entity_create"

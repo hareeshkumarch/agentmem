@@ -39,3 +39,8 @@ class ProviderNotConfiguredError(AgentMemError):
 class ProviderError(AgentMemError):
     status_code = 502
     code = "provider_error"
+
+
+class ErasedContentError(AgentMemError):
+    status_code = 409
+    code = "erased_content"

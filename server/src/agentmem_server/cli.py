@@ -52,6 +52,35 @@ def _index() -> int:
     return 0
 
 
+def _worker(count: int) -> int:
+    import os
+    import signal
+    import socket
+    import threading
+
+    from agentmem_server.api.app import build_runtime
+    from agentmem_server.services.jobs import JobWorker
+
+    runtime = build_runtime(get_settings())
+    runtime.db.open()
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    threads = [
+        threading.Thread(
+            target=JobWorker(runtime, f"{socket.gethostname()}:{os.getpid()}:{index}").run_forever, args=(stop,)
+        )
+        for index in range(count)
+    ]
+    for thread in threads:
+        thread.start()
+    print(f"{count} job worker(s) running; stop with Ctrl+C")
+    for thread in threads:
+        thread.join()
+    runtime.db.close()
+    return 0
+
+
 def _serve(host: str, port: int) -> int:
     import uvicorn
 
@@ -69,6 +98,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     create.add_argument("name")
     create.add_argument("--label", default="default")
     commands.add_parser("index", help="build the vector index for the configured embedding model")
+    worker = commands.add_parser("worker", help="run background job workers without the HTTP API")
+    worker.add_argument("--count", type=int, default=1)
     serve = commands.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
@@ -79,6 +110,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _create_project(args.name, args.label)
     if args.command == "index":
         return _index()
+    if args.command == "worker":
+        return _worker(args.count)
     return _serve(args.host, args.port)
 
 

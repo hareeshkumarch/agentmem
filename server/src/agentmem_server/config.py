@@ -86,6 +86,17 @@ class RetrievalSettings(BaseSettings):
     hnsw_max_ef_search: int = Field(default=1000, ge=10, le=1000)
 
 
+class JobSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_JOBS_", extra="ignore")
+
+    workers: int = Field(default=1, ge=0, le=32)
+    max_attempts: int = Field(default=5, ge=1, le=50)
+    lease_seconds: float = Field(default=300.0, gt=0)
+    backoff_seconds: float = Field(default=2.0, ge=0)
+    max_backoff_seconds: float = Field(default=600.0, ge=0)
+    poll_seconds: float = Field(default=1.0, gt=0)
+
+
 class EraseSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENTMEM_ERASE_", extra="ignore")
 
@@ -108,6 +119,7 @@ class Settings(BaseSettings):
     resolution: ResolutionSettings = Field(default_factory=ResolutionSettings)
     retrieval: RetrievalSettings = Field(default_factory=RetrievalSettings)
     erase: EraseSettings = Field(default_factory=EraseSettings)
+    jobs: JobSettings = Field(default_factory=JobSettings)
 
 
 @lru_cache(maxsize=1)

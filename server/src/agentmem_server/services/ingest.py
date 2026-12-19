@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -89,7 +89,14 @@ class IngestService:
             )
         return self._rt.extractor
 
-    def ingest(self, project: Project, scope: ScopeRef, data: EpisodeInput, ctx: WriteContext) -> WriteResult:
+    def ingest(
+        self,
+        project: Project,
+        scope: ScopeRef,
+        data: EpisodeInput,
+        ctx: WriteContext,
+        checkpoint: Callable[[], None] | None = None,
+    ) -> WriteResult:
         occurred_at = ensure_aware(data.occurred_at) if data.occurred_at else datetime.now(UTC)
         extractor = self._extractor() if data.extract else None
         with self._rt.db.transaction() as conn:
@@ -125,6 +132,8 @@ class IngestService:
                     known_predicates=known,
                 )
             )
+        if checkpoint is not None:
+            checkpoint()
         return self._apply(project, scope, data, ctx, occurred_at, claims, extractor.version if extractor else "")
 
     def _related(self, conn: Connection, visible: Sequence[UUID], content: str) -> list[RelatedFact]:

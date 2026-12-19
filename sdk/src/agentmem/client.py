@@ -103,6 +103,48 @@ class _Operations(ABC):
         )
         return result
 
+    def remember_later(
+        self,
+        text: str,
+        *,
+        kind: str = "user_message",
+        author: str | None = None,
+        occurred_at: datetime | None = None,
+        metadata: Mapping[str, Any] | None = None,
+        extract: bool = True,
+        allow_erased: bool = False,
+    ) -> models.Job:
+        result: models.Job = self._execute(
+            calls.ingest_later(self._scope, text, kind, author, occurred_at, metadata, extract, allow_erased)
+        )
+        return result
+
+    def job(self, job_id: UUID) -> models.Job:
+        result: models.Job = self._execute(calls.job(job_id))
+        return result
+
+    def jobs(self, *, status: str | None = None, run_id: str | None = None, limit: int = 50) -> list[models.Job]:
+        result: list[models.Job] = self._execute(calls.jobs(status, run_id, limit))
+        return result
+
+    def cancel_job(self, job_id: UUID) -> models.Job:
+        result: models.Job = self._execute(calls.cancel_job(job_id))
+        return result
+
+    def retry_job(self, job_id: UUID) -> models.Job:
+        result: models.Job = self._execute(calls.retry_job(job_id))
+        return result
+
+    def wait_for_job(self, job_id: UUID, *, timeout: float = 60.0, poll: float = 0.5) -> models.Job:
+        deadline = time.monotonic() + timeout
+        while True:
+            current = self.job(job_id)
+            if current.finished:
+                return current
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"job {job_id} is still {current.status} after {timeout} seconds")
+            time.sleep(poll)
+
     def remember_fact(
         self,
         subject: str | None,

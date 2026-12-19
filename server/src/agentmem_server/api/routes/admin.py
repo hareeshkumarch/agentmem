@@ -65,7 +65,7 @@ def register(
     body: PredicateInput, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
 ) -> PredicateView:
     return run_once(
-        services, ctx, response, PredicateView, lambda: services.writes.register_predicate(project, body, ctx)
+        services, ctx, response, PredicateView, lambda ctx: services.writes.register_predicate(project, body, ctx)
     )
 
 
@@ -79,7 +79,7 @@ def update(
     response: Response,
 ) -> PredicateView:
     return run_once(
-        services, ctx, response, PredicateView, lambda: services.writes.update_predicate(project, name, body, ctx)
+        services, ctx, response, PredicateView, lambda ctx: services.writes.update_predicate(project, name, body, ctx)
     )
 
 
@@ -97,7 +97,7 @@ def erase(
         ctx,
         response,
         EraseReport,
-        lambda: services.erase.erase(project, body.scope, _erase_request(body), ctx),
+        lambda ctx: services.erase.erase(project, body.scope, _erase_request(body), ctx),
     )
 
 
@@ -134,7 +134,7 @@ def merge_entity(
         ctx,
         response,
         MergeResult,
-        lambda: services.entities.merge(project, body.scope, entity_id, body.into, ctx),
+        lambda ctx: services.entities.merge(project, body.scope, entity_id, body.into, ctx),
     )
 
 
@@ -142,4 +142,6 @@ def merge_entity(
 def split_merge(
     operation_id: UUID, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
 ) -> SplitResult:
-    return run_once(services, ctx, response, SplitResult, lambda: services.entities.split(project, operation_id, ctx))
+    return run_once(
+        services, ctx, response, SplitResult, lambda ctx: services.entities.split(project, operation_id, ctx)
+    )

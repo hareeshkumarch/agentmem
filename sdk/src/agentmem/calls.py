@@ -92,6 +92,41 @@ def ingest(
     return Call("POST", "/v1/episodes", models.WriteResult, json={"scope": scope.body(), "episode": episode})
 
 
+def ingest_later(
+    scope: Scope,
+    text: str,
+    kind: str,
+    author: str | None,
+    occurred_at: datetime | None,
+    metadata: Mapping[str, Any] | None,
+    extract: bool,
+    allow_erased: bool = False,
+) -> Call:
+    queued = ingest(scope, text, kind, author, occurred_at, metadata, extract, allow_erased)
+    return Call("POST", "/v1/episodes/async", models.Job, json=queued.json)
+
+
+def job(job_id: UUID) -> Call:
+    return Call("GET", f"/v1/jobs/{job_id}", models.Job)
+
+
+def jobs(status: str | None, run_id: str | None, limit: int) -> Call:
+    params: dict[str, Any] = {"limit": limit}
+    if status is not None:
+        params["status"] = status
+    if run_id is not None:
+        params["run_id"] = run_id
+    return Call("GET", "/v1/jobs", models.Job, many=True, params=params)
+
+
+def cancel_job(job_id: UUID) -> Call:
+    return Call("POST", f"/v1/jobs/{job_id}/cancel", models.Job)
+
+
+def retry_job(job_id: UUID) -> Call:
+    return Call("POST", f"/v1/jobs/{job_id}/retry", models.Job)
+
+
 def remember_fact(scope: Scope, fact: Mapping[str, Any]) -> Call:
     return Call("POST", "/v1/facts", models.WriteResult, json={"scope": scope.body(), "fact": dict(fact)})
 

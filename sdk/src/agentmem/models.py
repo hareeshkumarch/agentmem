@@ -255,3 +255,28 @@ class SplitResult(_Model):
     restored: EntityRef
     moved_facts: int
     restored_aliases: list[str]
+
+
+class Job(_Model):
+    id: UUID
+    kind: str
+    status: str
+    attempts: int
+    max_attempts: int
+    run_id: str | None
+    step: int | None
+    cancel_requested: bool
+    result: dict[str, Any] | None
+    error_code: str | None
+    error: str | None
+    run_after: datetime
+    created_at: datetime
+    updated_at: datetime
+    finished_at: datetime | None
+
+    @property
+    def finished(self) -> bool:
+        return self.finished_at is not None
+
+    def write_result(self) -> WriteResult | None:
+        return WriteResult.model_validate(self.result) if self.result is not None else None

@@ -69,15 +69,18 @@ def run_once[T: BaseModel](
     ctx: WriteContext,
     response: Response,
     model: type[T],
-    action: Callable[[], T],
+    action: Callable[[WriteContext], T],
+    status_code: int = 200,
 ) -> T:
     claim = ctx.idempotency
     if claim is None:
-        return action()
+        return action(ctx)
+    claim = replace(claim, status_code=status_code)
+    ctx = replace(ctx, idempotency=claim)
     found = _stored(services, claim)
     if found is None:
         try:
-            return action()
+            return action(ctx)
         except (IdempotencyRaceError, AgentMemError) as exc:
             found = _stored(services, claim)
             if found is None:

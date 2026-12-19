@@ -40,7 +40,16 @@ class ProviderError(AgentMemError):
     status_code = 502
     code = "provider_error"
 
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+
 
 class ErasedContentError(AgentMemError):
     status_code = 409
     code = "erased_content"
+
+
+class CancelledError(AgentMemError):
+    status_code = 409
+    code = "cancelled"

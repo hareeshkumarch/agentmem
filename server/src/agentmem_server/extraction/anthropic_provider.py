@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from http import HTTPStatus
 from typing import Any
 
 from agentmem_server.config import ExtractionSettings
@@ -52,13 +53,19 @@ class AnthropicExtractor:
         except self._anthropic.APIConnectionError as exc:
             raise ProviderError(f"could not reach the extraction model: {exc}") from exc
         except self._anthropic.APIStatusError as exc:
-            raise ProviderError(f"extraction model returned HTTP {exc.status_code}: {exc.message}") from exc
+            raise ProviderError(
+                f"extraction model returned HTTP {exc.status_code}: {exc.message}",
+                retryable=exc.status_code == HTTPStatus.TOO_MANY_REQUESTS
+                or exc.status_code >= HTTPStatus.INTERNAL_SERVER_ERROR,
+            ) from exc
         if response.stop_reason == "refusal":
             category = response.stop_details.category if response.stop_details is not None else None
-            raise ProviderError(f"the extraction model declined this episode (category: {category})")
+            raise ProviderError(f"the extraction model declined this episode (category: {category})", retryable=False)
         if response.stop_reason == "max_tokens":
-            raise ProviderError("the extraction output was cut off; raise AGENTMEM_EXTRACTION_MAX_OUTPUT_TOKENS")
+            raise ProviderError(
+                "the extraction output was cut off; raise AGENTMEM_EXTRACTION_MAX_OUTPUT_TOKENS", retryable=False
+            )
         parsed = response.parsed_output
         if parsed is None:
-            raise ProviderError("the extraction model returned no structured output")
+            raise ProviderError("the extraction model returned no structured output", retryable=False)
         return [ExtractedClaim.model_validate(claim.model_dump()) for claim in parsed.claims]

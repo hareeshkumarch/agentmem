@@ -68,19 +68,24 @@ class OpenAICompatibleExtractor:
                 completion = _Completion.model_validate(response.json())
                 choice = completion.choices[0]
                 if choice.message.refusal:
-                    raise ProviderError(f"the extraction model declined this episode: {choice.message.refusal}")
+                    raise ProviderError(
+                        f"the extraction model declined this episode: {choice.message.refusal}", retryable=False
+                    )
                 if choice.finish_reason == "length":
                     raise ProviderError(
-                        "the extraction output was cut off; raise AGENTMEM_EXTRACTION_MAX_OUTPUT_TOKENS"
+                        "the extraction output was cut off; raise AGENTMEM_EXTRACTION_MAX_OUTPUT_TOKENS",
+                        retryable=False,
                     )
                 result = WireResult.model_validate(json.loads(choice.message.content or ""))
                 return [ExtractedClaim.model_validate(claim.model_dump()) for claim in result.claims]
             except httpx.HTTPStatusError as exc:
                 if exc.response.status_code < 500 and exc.response.status_code != 429:
-                    raise ProviderError(f"extraction model returned HTTP {exc.response.status_code}") from exc
+                    raise ProviderError(
+                        f"extraction model returned HTTP {exc.response.status_code}", retryable=False
+                    ) from exc
                 last_error = exc
             except httpx.TransportError as exc:
                 last_error = exc
             except (ValidationError, ValueError, IndexError) as exc:
-                raise ProviderError(f"extraction response was not valid: {exc}") from exc
+                raise ProviderError(f"extraction response was not valid: {exc}", retryable=False) from exc
         raise ProviderError(f"extraction request failed after retries: {last_error}")

@@ -55,7 +55,7 @@ def ingest_episode(
     body: EpisodeBody, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
 ) -> WriteResult:
     return run_once(
-        services, ctx, response, WriteResult, lambda: services.ingest.ingest(project, body.scope, body.episode, ctx)
+        services, ctx, response, WriteResult, lambda ctx: services.ingest.ingest(project, body.scope, body.episode, ctx)
     )
 
 
@@ -89,7 +89,7 @@ def remember(
     body: FactBody, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
 ) -> WriteResult:
     return run_once(
-        services, ctx, response, WriteResult, lambda: services.writes.remember(project, body.scope, body.fact, ctx)
+        services, ctx, response, WriteResult, lambda ctx: services.writes.remember(project, body.scope, body.fact, ctx)
     )
 
 
@@ -151,7 +151,7 @@ def correct(
         ctx,
         response,
         WriteResult,
-        lambda: services.writes.correct(project, body.scope, fact_id, body.correction, ctx),
+        lambda ctx: services.writes.correct(project, body.scope, fact_id, body.correction, ctx),
     )
 
 
@@ -169,7 +169,7 @@ def retract(
         ctx,
         response,
         WriteResult,
-        lambda: services.writes.retract(project, body.scope, fact_id, body.retraction, ctx),
+        lambda ctx: services.writes.retract(project, body.scope, fact_id, body.retraction, ctx),
     )
 
 

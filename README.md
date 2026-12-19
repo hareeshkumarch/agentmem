@@ -9,6 +9,7 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 - **One current value, enforced by Postgres.** For single-valued predicates an exclusion constraint makes two overlapping current values impossible, even with a bug in Python.
 - **Deletes are real and checked.** Erase removes the fact, every version of it, its embedding, its source text (or redacts the exact span when the source supports other facts), facts derived only from it and orphaned entities, then probes the database and writes a report.
 - **Every read is logged** with its run and step, which powers "what did the agent know at step N".
+- **Slow ingestion can run in the background.** `POST /v1/episodes/async` answers 202 with a job right away. Workers (in the API process, or `agentmem-server worker`) claim jobs with `SKIP LOCKED` leases, call the model with no transaction open, retry transient provider errors with backoff, send exhausted jobs to a dead-letter state, and honour cancellation up to the moment writes are applied. A job that committed before its worker died is never applied twice.
 - **Retries are safe.** Write endpoints accept an `Idempotency-Key` header. The response is stored in the same transaction as the write, so a retry with the same key and body returns the first result (marked `Idempotent-Replayed: true`) without applying anything again, even when the retries arrive at the same moment. The SDK sends a fresh key per call and retries lost responses and 502/504 a bounded number of times.
 
 ## Layout
@@ -76,6 +77,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_RETRIEVAL_TOKEN_COUNTER` | `tiktoken:o200k_base` | or `utf8-bytes`, a strict upper bound that needs no download |
 | `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
 | `AGENTMEM_RETRIEVAL_VECTOR_INDEX` | `hnsw` | Builds an HNSW index per embedding model in the background at startup (or run `agentmem-server index`); `/health` reports its state. Searches over-fetch from the index and fall back to an exact scan when filters leave too few results. `none` keeps exact scans only |
+| `AGENTMEM_JOBS_WORKERS` | `1` | Job workers inside the API process; `0` leaves jobs to `agentmem-server worker` processes. `AGENTMEM_JOBS_MAX_ATTEMPTS`, `..._BACKOFF_SECONDS` and `..._LEASE_SECONDS` tune retries |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
 
 ## Development

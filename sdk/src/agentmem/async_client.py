@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -102,6 +103,48 @@ class AsyncMemory:
             calls.ingest(self._scope, text, kind, author, occurred_at, metadata, extract, allow_erased)
         )
         return result
+
+    async def remember_later(
+        self,
+        text: str,
+        *,
+        kind: str = "user_message",
+        author: str | None = None,
+        occurred_at: datetime | None = None,
+        metadata: Mapping[str, Any] | None = None,
+        extract: bool = True,
+        allow_erased: bool = False,
+    ) -> models.Job:
+        result: models.Job = await self.send(
+            calls.ingest_later(self._scope, text, kind, author, occurred_at, metadata, extract, allow_erased)
+        )
+        return result
+
+    async def job(self, job_id: UUID) -> models.Job:
+        result: models.Job = await self.send(calls.job(job_id))
+        return result
+
+    async def jobs(self, *, status: str | None = None, run_id: str | None = None, limit: int = 50) -> list[models.Job]:
+        result: list[models.Job] = await self.send(calls.jobs(status, run_id, limit))
+        return result
+
+    async def cancel_job(self, job_id: UUID) -> models.Job:
+        result: models.Job = await self.send(calls.cancel_job(job_id))
+        return result
+
+    async def retry_job(self, job_id: UUID) -> models.Job:
+        result: models.Job = await self.send(calls.retry_job(job_id))
+        return result
+
+    async def wait_for_job(self, job_id: UUID, *, timeout: float = 60.0, poll: float = 0.5) -> models.Job:
+        deadline = time.monotonic() + timeout
+        while True:
+            current = await self.job(job_id)
+            if current.finished:
+                return current
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"job {job_id} is still {current.status} after {timeout} seconds")
+            await asyncio.sleep(poll)
 
     async def remember_fact(
         self,

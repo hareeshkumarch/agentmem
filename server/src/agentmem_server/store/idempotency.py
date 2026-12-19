@@ -18,6 +18,7 @@ class IdempotencyClaim:
     key: str
     request_hash: str
     retention_hours: int
+    status_code: int = 200
 
 
 @dataclass(frozen=True)
@@ -57,8 +58,14 @@ def remember_result(conn: Connection, claim: IdempotencyClaim | None, result: Ba
         with conn.transaction():
             conn.execute(
                 "INSERT INTO idempotency_keys (project_id, key, request_hash, status_code, response) "
-                "VALUES (%s, %s, %s, 200, %s)",
-                (claim.project_id, claim.key, claim.request_hash, Jsonb(result.model_dump(mode="json"))),
+                "VALUES (%s, %s, %s, %s, %s)",
+                (
+                    claim.project_id,
+                    claim.key,
+                    claim.request_hash,
+                    claim.status_code,
+                    Jsonb(result.model_dump(mode="json")),
+                ),
             )
     except psycopg.errors.UniqueViolation as exc:
         raise IdempotencyRaceError(claim) from exc

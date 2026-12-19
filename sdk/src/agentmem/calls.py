@@ -138,6 +138,15 @@ def changes(scope: Scope, since: str | None, limit: int) -> Call:
     return Call("GET", "/v1/changes", models.ChangePage, params=params)
 
 
+def remember_facts(scope: Scope, facts: Sequence[Mapping[str, Any]], atomic: bool) -> Call:
+    return Call(
+        "POST",
+        "/v1/facts/batch",
+        models.BatchResult,
+        json={"scope": scope.body(), "facts": [dict(fact) for fact in facts], "atomic": atomic},
+    )
+
+
 def remember_fact(scope: Scope, fact: Mapping[str, Any]) -> Call:
     return Call("POST", "/v1/facts", models.WriteResult, json={"scope": scope.body(), "fact": dict(fact)})
 

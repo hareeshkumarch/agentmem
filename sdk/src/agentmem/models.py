@@ -292,3 +292,17 @@ class ChangePage(_Model):
 
 class Version(_Model):
     memory_version: str
+
+
+class BatchItem(_Model):
+    index: int
+    ok: bool
+    result: WriteResult | None = None
+    error_code: str | None = None
+    error: str | None = None
+
+
+class BatchResult(_Model):
+    items: list[BatchItem]
+    applied: int
+    atomic: bool

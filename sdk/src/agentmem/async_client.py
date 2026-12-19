@@ -154,6 +154,10 @@ class AsyncMemory:
         result: models.ChangePage = await self.send(calls.changes(self._scope, since, limit))
         return result
 
+    async def remember_facts(self, facts: Sequence[Mapping[str, Any]], *, atomic: bool = True) -> models.BatchResult:
+        result: models.BatchResult = await self.send(calls.remember_facts(self._scope, facts, atomic))
+        return result
+
     async def remember_fact(
         self,
         subject: str | None,

@@ -99,6 +99,7 @@ class IngestService:
     ) -> WriteResult:
         occurred_at = ensure_aware(data.occurred_at) if data.occurred_at else datetime.now(UTC)
         extractor = self._extractor() if data.extract else None
+        content_vector = self._rt.embedder.embed([data.content])[0] if extractor is not None else None
         with self._rt.db.transaction() as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             duplicate = find_duplicate(conn, scope_id, episode_hash(data.kind, data.author, data.content))
@@ -115,7 +116,7 @@ class IngestService:
                     allow=False,
                     ctx=ctx,
                 )
-            related = self._related(conn, visible, data.content) if extractor is not None else []
+            related = self._related(conn, visible, data.content, content_vector) if content_vector is not None else []
             known = [
                 KnownPredicate(name=item.name, cardinality=item.cardinality, description=item.description)
                 for item in predicate_store.list_predicates(conn, project.id)
@@ -136,9 +137,10 @@ class IngestService:
             checkpoint()
         return self._apply(project, scope, data, ctx, occurred_at, claims, extractor.version if extractor else "")
 
-    def _related(self, conn: Connection, visible: Sequence[UUID], content: str) -> list[RelatedFact]:
+    def _related(
+        self, conn: Connection, visible: Sequence[UUID], content: str, vector: Sequence[float]
+    ) -> list[RelatedFact]:
         settings = self._rt.settings
-        vector = self._rt.embedder.embed([content])[0]
         hits = search_facts(
             conn,
             visible=visible,

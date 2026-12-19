@@ -14,6 +14,7 @@ from agentmem_server.domain.inputs import CorrectionInput, EpisodeInput, FactInp
 from agentmem_server.domain.models import EpisodeView, FactView, Model, ScopeRef, TimeFilter, WriteResult
 from agentmem_server.domain.values import ensure_aware
 from agentmem_server.services.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
+from agentmem_server.services.writes import BatchResult
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.episodes import get_episode, list_episodes
 from agentmem_server.store.predicates import predicate_name
@@ -30,6 +31,12 @@ class EpisodeBody(Model):
 class FactBody(Model):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     fact: FactInput
+
+
+class BatchBody(Model):
+    scope: ScopeRef = Field(default_factory=ScopeRef)
+    facts: list[FactInput] = Field(min_length=1)
+    atomic: bool = True
 
 
 class CorrectionBody(Model):
@@ -90,6 +97,19 @@ def remember(
 ) -> WriteResult:
     return run_once(
         services, ctx, response, WriteResult, lambda ctx: services.writes.remember(project, body.scope, body.fact, ctx)
+    )
+
+
+@router.post("/facts/batch", response_model=BatchResult)
+def remember_batch(
+    body: BatchBody, services: ServicesDep, project: ProjectDep, ctx: WriteContextDep, response: Response
+) -> BatchResult:
+    return run_once(
+        services,
+        ctx,
+        response,
+        BatchResult,
+        lambda ctx: services.writes.remember_many(project, body.scope, body.facts, ctx, atomic=body.atomic),
     )
 
 

@@ -114,6 +114,7 @@ class Settings(BaseSettings):
     pool_max_size: int = 10
     statement_timeout_ms: int = 30_000
     idempotency_retention_hours: int = Field(default=24, ge=1)
+    batch_max_items: int = Field(default=500, ge=1, le=10_000)
     cors_origins: list[str] = Field(default_factory=list)
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
     extraction: ExtractionSettings = Field(default_factory=ExtractionSettings)

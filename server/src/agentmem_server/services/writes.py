@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+import psycopg
+
 from agentmem_server.db.pool import Connection
 from agentmem_server.domain.enums import (
     Cardinality,
@@ -14,7 +16,7 @@ from agentmem_server.domain.enums import (
     TimePrecision,
     ValueType,
 )
-from agentmem_server.domain.errors import ConflictError, ValidationFailedError
+from agentmem_server.domain.errors import AgentMemError, ConflictError, ValidationFailedError
 from agentmem_server.domain.inputs import (
     CorrectionInput,
     FactInput,
@@ -23,7 +25,7 @@ from agentmem_server.domain.inputs import (
     PredicatePatch,
     RetractionInput,
 )
-from agentmem_server.domain.models import EntityRef, PredicateView, ScopeRef, WriteResult
+from agentmem_server.domain.models import EntityRef, Model, PredicateView, ScopeRef, WriteResult
 from agentmem_server.domain.values import (
     coerce_value,
     display_value,
@@ -47,6 +49,29 @@ DIRECT_EXTRACTOR_VERSION = "direct-api/1"
 class _Names:
     subject: str
     object_entity: str | None
+
+
+@dataclass(frozen=True)
+class _Prepared:
+    data: FactInput
+    name: str
+    names: _Names
+    draft: str
+    texts: list[str]
+
+
+class BatchItem(Model):
+    index: int
+    ok: bool
+    result: WriteResult | None = None
+    error_code: str | None = None
+    error: str | None = None
+
+
+class BatchResult(Model):
+    items: list[BatchItem]
+    applied: int
+    atomic: bool
 
 
 class WriteService:
@@ -122,82 +147,133 @@ class WriteService:
             )
             return ctx.finish(conn, view)
 
-    def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
+    def _prepare(self, project: Project, scope: ScopeRef, data: FactInput) -> _Prepared:
         name = predicate_store.predicate_name(data.predicate)
         names = self._lookup_names(project, scope, data)
-        texts = [names.subject, predicate_text(name, "")]
-        if data.statement is not None:
-            texts.append(data.statement)
+        draft = data.statement or _default_statement(
+            names.subject, name, _input_display(data, names), negate=data.negate
+        )
+        texts = [names.subject, predicate_text(name, ""), draft]
         if names.object_entity is not None:
             texts.append(names.object_entity)
-        vectors = self._rt.embed_many(texts)
-        model = self._rt.embedder.model_id
+        return _Prepared(data=data, name=name, names=names, draft=draft, texts=texts)
+
+    def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
+        prepared = self._prepare(project, scope, data)
+        vectors = self._rt.embed_many(prepared.texts)
         with self._rt.db.transaction() as conn:
-            scope_id = resolve_scope(conn, project, scope, create=True)
-            visible = visible_scope_ids(conn, scope_id)
-            predicate = self._ensure_predicate(
-                conn, project, name, data.cardinality, vectors[predicate_text(name, "")], ctx
-            )
-            subject = self._subject(conn, scope_id, visible, data, names, vectors)
-            obj = self._object(conn, scope_id, visible, data.object, names, vectors) if data.object else None
-            statement = data.statement or _default_statement(
-                subject.name, name, _resolved_display(obj), negate=data.negate
-            )
-            check_claim(
-                conn,
-                project_id=project.id,
-                scope_id=scope_id,
-                visible=visible,
-                subject=subject.name,
-                predicate=name,
-                obj=_resolved_display(obj) or None,
-                statement=statement,
-                allow=data.allow_erased,
-                ctx=ctx,
-            )
-            statement_vector = vectors.get(statement) or self._rt.embedder.embed([statement])[0]
-            episode = store_episode(
-                conn,
-                scope_id=scope_id,
-                kind=data.source_kind,
-                author=data.author,
-                run_id=ctx.run_id,
-                step=ctx.step,
-                content=data.source_text or statement,
-                metadata={"origin": "fact_api"},
-                occurred_at=None,
-            )
-            claim = ResolvedClaim(
-                subject=subject,
-                predicate=predicate,
-                obj=obj,
-                statement=statement,
-                confidence=data.confidence,
-                trust=self._rt.trust_for(data.source_kind)
-                - (self._rt.settings.resolution.inference_trust_penalty if data.origin is ClaimOrigin.INFERRED else 0),
-                valid_from=ensure_aware(data.valid_from) if data.valid_from else None,
-                precision=data.valid_from_precision
-                or (TimePrecision.EXACT if data.valid_from else TimePrecision.UNKNOWN),
-                observed_at=episode.occurred_at,
-                polarity=Polarity.NEGATE if data.negate else Polarity.ASSERT,
-                replaces_key=None,
-                target_fact_id=None,
-                embedding=statement_vector,
-                origin=data.origin,
-            )
-            change = apply_claim(
-                conn,
-                project_id=project.id,
-                scope_id=scope_id,
-                claim=claim,
-                source=ClaimSource(episode.id, _whole_span(data.source_text, statement), DIRECT_EXTRACTOR_VERSION),
-                ctx=ctx,
-                model=model,
-            )
-            return ctx.finish(
-                conn,
-                WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
-            )
+            return ctx.finish(conn, self._remember_in(conn, project, scope, prepared, vectors, ctx))
+
+    def remember_many(
+        self, project: Project, scope: ScopeRef, items: Sequence[FactInput], ctx: WriteContext, *, atomic: bool
+    ) -> BatchResult:
+        limit = self._rt.settings.batch_max_items
+        if not items:
+            raise ValidationFailedError("a batch needs at least one fact")
+        if len(items) > limit:
+            raise ValidationFailedError(f"a batch can hold at most {limit} facts")
+        prepared = [self._prepare(project, scope, item) for item in items]
+        vectors = self._rt.embed_many(text for item in prepared for text in item.texts)
+        order = sorted(
+            range(len(prepared)), key=lambda index: (prepared[index].names.subject.casefold(), prepared[index].name)
+        )
+        outcomes: dict[int, BatchItem] = {}
+        try:
+            with self._rt.db.transaction() as conn:
+                for index in order:
+                    if atomic:
+                        try:
+                            result = self._remember_in(conn, project, scope, prepared[index], vectors, ctx)
+                        except AgentMemError as exc:
+                            message = f"fact {index} failed, so nothing in the batch was written: {exc}"
+                            raise type(exc)(message) from exc
+                        outcomes[index] = BatchItem(index=index, ok=True, result=result)
+                        continue
+                    try:
+                        with conn.transaction():
+                            result = self._remember_in(conn, project, scope, prepared[index], vectors, ctx)
+                    except AgentMemError as exc:
+                        outcomes[index] = BatchItem(index=index, ok=False, error_code=exc.code, error=str(exc))
+                    else:
+                        outcomes[index] = BatchItem(index=index, ok=True, result=result)
+                items_out = [outcomes[index] for index in range(len(prepared))]
+                return ctx.finish(
+                    conn,
+                    BatchResult(items=items_out, applied=sum(1 for item in items_out if item.ok), atomic=atomic),
+                )
+        except psycopg.errors.DeadlockDetected as exc:
+            raise ConflictError("another write locked the same facts in a different order; retry the batch") from exc
+
+    def _remember_in(
+        self,
+        conn: Connection,
+        project: Project,
+        scope: ScopeRef,
+        prepared: _Prepared,
+        vectors: dict[str, Sequence[float]],
+        ctx: WriteContext,
+    ) -> WriteResult:
+        data, name, names = prepared.data, prepared.name, prepared.names
+        model = self._rt.embedder.model_id
+        scope_id = resolve_scope(conn, project, scope, create=True)
+        visible = visible_scope_ids(conn, scope_id)
+        predicate = self._ensure_predicate(
+            conn, project, name, data.cardinality, vectors[predicate_text(name, "")], ctx
+        )
+        subject = self._subject(conn, scope_id, visible, data, names, vectors)
+        obj = self._object(conn, scope_id, visible, data.object, names, vectors) if data.object else None
+        statement = data.statement or _default_statement(subject.name, name, _resolved_display(obj), negate=data.negate)
+        check_claim(
+            conn,
+            project_id=project.id,
+            scope_id=scope_id,
+            visible=visible,
+            subject=subject.name,
+            predicate=name,
+            obj=_resolved_display(obj) or None,
+            statement=statement,
+            allow=data.allow_erased,
+            ctx=ctx,
+        )
+        statement_vector = vectors.get(statement) or vectors[prepared.draft]
+        episode = store_episode(
+            conn,
+            scope_id=scope_id,
+            kind=data.source_kind,
+            author=data.author,
+            run_id=ctx.run_id,
+            step=ctx.step,
+            content=data.source_text or statement,
+            metadata={"origin": "fact_api"},
+            occurred_at=None,
+        )
+        claim = ResolvedClaim(
+            subject=subject,
+            predicate=predicate,
+            obj=obj,
+            statement=statement,
+            confidence=data.confidence,
+            trust=self._rt.trust_for(data.source_kind)
+            - (self._rt.settings.resolution.inference_trust_penalty if data.origin is ClaimOrigin.INFERRED else 0),
+            valid_from=ensure_aware(data.valid_from) if data.valid_from else None,
+            precision=data.valid_from_precision or (TimePrecision.EXACT if data.valid_from else TimePrecision.UNKNOWN),
+            observed_at=episode.occurred_at,
+            polarity=Polarity.NEGATE if data.negate else Polarity.ASSERT,
+            replaces_key=None,
+            target_fact_id=None,
+            embedding=statement_vector,
+            origin=data.origin,
+        )
+        change = apply_claim(
+            conn,
+            project_id=project.id,
+            scope_id=scope_id,
+            claim=claim,
+            source=ClaimSource(episode.id, _whole_span(data.source_text, statement), DIRECT_EXTRACTOR_VERSION),
+            ctx=ctx,
+            model=model,
+        )
+        return WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids))
 
     def correct(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext
@@ -210,8 +286,11 @@ class WriteService:
                 object_name = get_entity(conn, data.object.entity_id, visible_scope_ids(conn, scope_id)).name
             conn.rollback()
         names = _Names(subject=target.subject.name, object_entity=data.object.entity or object_name)
-        texts = [names.object_entity or "", data.statement or ""]
-        vectors = self._rt.embed_many(texts)
+        value = "" if data.object.value is None else str(data.object.value)
+        draft = data.statement or _default_statement(
+            target.subject.name, target.predicate, names.object_entity or value, negate=False
+        )
+        vectors = self._rt.embed_many([names.object_entity or "", draft])
         with self._rt.db.transaction() as conn:
             target_scope = target.scope_id
             visible = visible_scope_ids(conn, target_scope)
@@ -232,7 +311,7 @@ class WriteService:
                 allow=data.allow_erased,
                 ctx=ctx,
             )
-            statement_vector = vectors.get(statement) or self._rt.embedder.embed([statement])[0]
+            statement_vector = vectors.get(statement) or vectors[draft]
             episode = store_episode(
                 conn,
                 scope_id=target_scope,
@@ -447,6 +526,14 @@ def _default_statement(subject: str, predicate: str, obj: str, *, negate: bool) 
     if negate:
         return f"{subject} {words} {obj} (no longer true)".strip()
     return f"{subject} {words} {obj}".strip()
+
+
+def _input_display(data: FactInput, names: _Names) -> str:
+    if names.object_entity is not None:
+        return names.object_entity
+    if data.object is None or data.object.value is None:
+        return ""
+    return str(data.object.value)
 
 
 def _whole_span(source_text: str | None, statement: str) -> tuple[int, int] | None:

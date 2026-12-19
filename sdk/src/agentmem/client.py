@@ -153,6 +153,10 @@ class _Operations(ABC):
         result: models.ChangePage = self._execute(calls.changes(self._scope, since, limit))
         return result
 
+    def remember_facts(self, facts: Sequence[Mapping[str, Any]], *, atomic: bool = True) -> models.BatchResult:
+        result: models.BatchResult = self._execute(calls.remember_facts(self._scope, facts, atomic))
+        return result
+
     def remember_fact(
         self,
         subject: str | None,

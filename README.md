@@ -22,8 +22,10 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 | `server/` | FastAPI service, Postgres schema, resolver, retrieval, erase and inspection services |
 | `sdk/` | Typed Python client (`Memory`, `AsyncMemory`) with a run context that tags every call with run and step |
 | `mcp/` | MCP server with five tools for any MCP client |
+| `inspector/` | Next.js memory inspector: facts over time, runs and steps, provenance, operation log, erase, duplicate review, jobs and policy |
 | `tests/` | Unit, integration, property (Hypothesis), API, SDK and MCP tests against real Postgres |
 | `tools/check_rules.py` | AST check that no Python file imports `re` or contains a docstring |
+| `tools/inspector_smoke.py` | Seeds a project through the SDK and calls every inspector action and page through the inspector's proxy |
 
 ## Quick start
 
@@ -68,6 +70,17 @@ mem.remember_fact("Hareesh", "lives_in", entity="Hyderabad", cardinality="one", 
 
 Tools: `memory_search`, `memory_remember`, `memory_correct`, `memory_forget`, `memory_history`. Each MCP session becomes a run, and each tool call a step, so MCP reads show up in the inspector.
 
+### Inspector
+
+```bash
+cd inspector && npm ci && npm run build
+AGENTMEM_URL=http://localhost:8000 AGENTMEM_API_KEY=$KEY npx next start -p 3000
+```
+
+Screens: memory explorer (facts as of any time, with a compare date), runs and a step slider, fact detail with provenance and a valid-time against recorded-time chart, entity timeline, operation log, erase with preview and typed confirmation, duplicate review with merge and undo, jobs with cancel and retry, and a versioned admission policy. Every action goes through `/api/am/v1/...`, a server-side proxy that adds the API key, so the key never reaches the browser.
+
+With the API and inspector running, `uv run python tools/inspector_smoke.py --api http://localhost:8000 --key $KEY --ui http://localhost:3000` checks every call and page against the live service.
+
 ## Configuration
 
 Everything is set through `AGENTMEM_*` environment variables (see `server/src/agentmem_server/config.py`).
@@ -102,4 +115,6 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 - Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
 - The change feed waits for the oldest running transaction in the whole Postgres cluster, so a long transaction anywhere on the server delays it.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.
+- The inspector has no sign-in of its own. It acts with one project's API key, so anyone who can reach it can read and change that project. Run it on a private network or behind your own auth.
+- Finding entities named in a search query compares the query with every alias in the visible scopes (about 190 ms at 34,000 aliases in the benchmark). Entity resolution on writes uses the trigram and HNSW indexes; this lookup does not yet.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

@@ -49,12 +49,20 @@ export async function get<T>(path: string, query: Query = {}): Promise<T> {
   return decode<T>(await fetch(buildUrl(path, query), { cache: "no-store" }));
 }
 
-export async function post<T>(path: string, body: unknown): Promise<T> {
+async function send<T>(method: "POST" | "PUT", path: string, body: unknown, query: Query): Promise<T> {
   return decode<T>(
-    await fetch(buildUrl(path, {}), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+    await fetch(buildUrl(path, query), {
+      method,
+      headers: { "content-type": "application/json", "idempotency-key": `inspector-${crypto.randomUUID()}` },
+      body: JSON.stringify(body ?? {}),
     }),
   );
+}
+
+export function post<T>(path: string, body: unknown, query: Query = {}): Promise<T> {
+  return send<T>("POST", path, body, query);
+}
+
+export function put<T>(path: string, body: unknown): Promise<T> {
+  return send<T>("PUT", path, body, {});
 }

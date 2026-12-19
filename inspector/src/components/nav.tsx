@@ -10,6 +10,9 @@ const LINKS = [
   { path: "/", label: "Memory" },
   { path: "/runs", label: "Runs" },
   { path: "/log", label: "Change log" },
+  { path: "/review", label: "Duplicates" },
+  { path: "/jobs", label: "Jobs" },
+  { path: "/policy", label: "Policy" },
   { path: "/erase", label: "Erase" },
 ];
 

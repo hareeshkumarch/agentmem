@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-const FORWARDED_HEADERS = ["content-type", "x-agentmem-run", "x-agentmem-step"];
+const FORWARDED_HEADERS = ["content-type", "x-agentmem-run", "x-agentmem-step", "x-agentmem-parent-run", "idempotency-key"];
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
   const base = process.env.AGENTMEM_URL;
@@ -43,4 +43,5 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
 export const GET = forward;
 export const POST = forward;
 export const PATCH = forward;
+export const PUT = forward;
 export const dynamic = "force-dynamic";

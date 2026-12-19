@@ -24,6 +24,7 @@ export type Fact = {
   superseded_by: string | null;
   last_confirmed_at: string;
   reinforcement_count: number;
+  origin: "stated" | "inferred";
 };
 
 export type Operation = {
@@ -102,6 +103,8 @@ export type FactHistory = {
 
 export type RunSummary = {
   run_id: string;
+  parent_run_id: string | null;
+  children: number;
   first_at: string;
   last_at: string;
   max_step: number | null;
@@ -159,3 +162,64 @@ export type EraseReport = {
 };
 
 export type Scope = { user?: string; agent?: string; session?: string };
+
+export type AppliedChange = {
+  rule: string;
+  explanation: string;
+  predicate: string;
+  subject: EntityRef;
+  fact_ids: string[];
+  result_fact_id: string | null;
+};
+
+export type WriteResult = {
+  episode_id: string | null;
+  duplicate: boolean;
+  changes: AppliedChange[];
+  facts: Fact[];
+  skipped: string[];
+};
+
+export type EntityCandidate = { entity: EntityRef; candidate: EntityRef; method: string; score: number };
+
+export type MergeResult = {
+  operation_id: string;
+  source: EntityRef;
+  target: EntityRef;
+  moved_facts: number;
+  moved_aliases: string[];
+};
+
+export type SplitResult = { operation_id: string; restored: EntityRef; moved_facts: number; restored_aliases: string[] };
+
+export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "dead" | "cancelled";
+
+export type Job = {
+  id: string;
+  kind: string;
+  status: JobStatus;
+  attempts: number;
+  max_attempts: number;
+  run_id: string | null;
+  step: number | null;
+  cancel_requested: boolean;
+  result: WriteResult | null;
+  error_code: string | null;
+  error: string | null;
+  run_after: string;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+};
+
+export type AdmissionPolicy = {
+  min_confidence: number | null;
+  store_inferred: boolean | null;
+  allowed_predicates: string[] | null;
+  blocked_predicates: string[];
+  allow_new_predicates: boolean;
+  max_claims_per_episode: number | null;
+};
+
+export type PolicyView = { version: number; policy: AdmissionPolicy; actor: string | null; created_at: string | null };
+

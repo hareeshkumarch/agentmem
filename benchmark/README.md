@@ -117,6 +117,22 @@ Files: `latency-100k-pgvector-0.6.0-rounds.json`, `latency-100k-pgvector-0.8.1-r
 - The losses are on questions that name a person ("where does Person 1234 live"). The hashing embedder puts names that differ only in their digits very close together, and an HNSW graph walks such clusters poorly. Those questions are answered by the entity channel, which is why end-to-end recall is the same: precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793, first hit right 0.9612, with iterative scans on or off. A real embedding model would need its own measurement.
 - The drift suite scored 1,500 of 1,500 on 0.8.1 (the 900-scenario set of that day).
 
+### Half-precision vector indexes at 100k facts (Dec 20)
+
+Same database as the section above, on pgvector 0.8.1. The HNSW indexes now index `embedding::halfvec(dims)` by default (`AGENTMEM_RETRIEVAL_VECTOR_INDEX_PRECISION=half`). Stored embeddings stay full precision; only the index and the distance used to walk it are half precision.
+
+| | Full precision | Half precision |
+|---|---|---|
+| Fact index size | 235 MB | 118 MB |
+| Vector step p50 / p95, iterative scan (ms) | 15.8 / 26.7 | 11.7 / 19.6 |
+| Share of results within the exact top 50's distance | 0.912 | 0.922 |
+| Search p50 in two alternating runs (ms) | 24.7, 30.5 | 25.4, 24.1 |
+| Context p50 in two alternating runs (ms) | 29.1, 30.2 | 27.8, 27.6 |
+
+Recall is unchanged (precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793, first hit right 0.9612) and the drift suite scores 1,700 of 1,700. The vector step gets about a quarter faster, but end to end the gain is within the noise of this machine, because the other channels and reading the facts take most of the rest. The clearer gains are the halved index, which keeps more of it in memory as data grows, and the dimension limit: pgvector indexes `halfvec` up to 4,000 dimensions against 2,000 for `vector`, so larger embedding models can use the index. Switching precision builds the new index concurrently and then drops the old one. pgvector before 0.7 has no `halfvec`, so it keeps full precision.
+
+Files: `latency-100k-pgvector-0.8.1-half.json`, `latency-100k-pgvector-0.8.1-full-repeat.json`, `latency-100k-pgvector-0.8.1-half-repeat.json`, `recall-100k-pgvector-0.8.1-half.json`.
+
 ### Recall (`recall.py`)
 
 ```bash

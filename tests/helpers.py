@@ -6,11 +6,13 @@ from agentmem_server.domain.enums import Cardinality, ValueType
 from agentmem_server.domain.inputs import FactInput, ObjectInput
 from agentmem_server.domain.models import FactView, ScopeRef, TimeFilter, WriteResult
 from agentmem_server.extraction.base import ExtractedClaim, ExtractionRequest
+from agentmem_server.services.indexing import index_spec
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.store.vector_index import FACT_VECTORS, IndexSpec, VectorTable
 
 USER = ScopeRef(user="hareesh")
 
@@ -109,3 +111,10 @@ def claim(subject: str, predicate: str, obj: str, statement: str, evidence: str,
             **extra,
         }
     )
+
+
+def built_spec(runtime: Runtime, vectors: VectorTable = FACT_VECTORS) -> IndexSpec:
+    shape = runtime.vector_indexes.shape_for(runtime.embedder.model_id, vectors)
+    if shape is None:
+        raise AssertionError("the vector index is not ready")
+    return index_spec(runtime, vectors, shape.precision)

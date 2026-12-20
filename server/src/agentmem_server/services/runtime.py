@@ -26,16 +26,16 @@ class Runtime:
     def entity_thresholds(self) -> EntityThresholds:
         resolution = self.settings.resolution
         retrieval = self.settings.retrieval
-        dimensions = self.vector_indexes.dimensions_for(self.embedder.model_id, ENTITY_VECTORS)
+        shape = self.vector_indexes.shape_for(self.embedder.model_id, ENTITY_VECTORS)
         window = (
             VectorWindow(
-                dimensions=dimensions,
+                shape=shape,
                 min_rows=retrieval.vector_index_min_rows,
                 overfetch=retrieval.vector_overfetch,
                 growth=retrieval.vector_overfetch_growth,
                 max_ef_search=retrieval.hnsw_max_ef_search,
             )
-            if dimensions is not None
+            if shape is not None
             else None
         )
         return EntityThresholds(

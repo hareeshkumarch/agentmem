@@ -81,6 +81,7 @@ class RetrievalSettings(BaseSettings):
     token_counter: str = "tiktoken:o200k_base"
     expire_on_read: bool = True
     vector_index: Literal["hnsw", "none"] = "hnsw"
+    vector_index_precision: Literal["half", "full"] = "half"
     hnsw_m: int = Field(default=16, ge=2, le=100)
     hnsw_ef_construction: int = Field(default=64, ge=8, le=1000)
     vector_overfetch: int = Field(default=4, ge=1, le=100)

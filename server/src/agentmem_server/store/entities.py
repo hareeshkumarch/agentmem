@@ -11,7 +11,7 @@ from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import EntityRef, EntityView
 from agentmem_server.domain.values import normalize_text, number_tokens, stable_lock_key
-from agentmem_server.store.vector_index import ENTITY_VECTORS, estimated_rows
+from agentmem_server.store.vector_index import ENTITY_VECTORS, IndexShape, estimated_rows
 
 
 @dataclass(frozen=True)
@@ -36,7 +36,7 @@ class EntityThresholds:
 
 @dataclass(frozen=True)
 class VectorWindow:
-    dimensions: int
+    shape: IndexShape
     min_rows: int
     overfetch: int
     growth: int
@@ -127,13 +127,13 @@ def _semantic_indexed(
     thresholds: EntityThresholds,
     window: VectorWindow,
 ) -> list[tuple[UUID, float]] | None:
-    if len(vector) != window.dimensions:
+    if len(vector) != window.shape.dimensions:
         return None
     query = sql.SQL(
         "WITH nearest AS ("
-        " SELECT ee.entity_id, ee.embedding::vector({dims}) <=> %(vector)s::vector({dims}) AS distance"
+        " SELECT ee.entity_id, ee.embedding::{cast} <=> %(vector)s::{cast} AS distance"
         " FROM entity_embeddings ee WHERE ee.model = {model}"
-        " ORDER BY ee.embedding::vector({dims}) <=> %(vector)s::vector({dims}) LIMIT %(window)s"
+        " ORDER BY ee.embedding::{cast} <=> %(vector)s::{cast} LIMIT %(window)s"
         "), hits AS ("
         " SELECT n.entity_id, n.distance FROM nearest n JOIN entities e ON e.id = n.entity_id"
         " WHERE e.scope_id = ANY(%(visible)s) AND e.merged_into IS NULL AND n.distance <= %(distance)s"
@@ -142,7 +142,7 @@ def _semantic_indexed(
         " coalesce((SELECT array_agg(entity_id ORDER BY distance, entity_id) FROM hits), '{{}}'::uuid[]) AS ids,"
         " coalesce((SELECT array_agg(1 - distance ORDER BY distance, entity_id) FROM hits), '{{}}'::float8[])"
         " AS similarities"
-    ).format(dims=sql.Literal(window.dimensions), model=sql.Literal(model))
+    ).format(cast=window.shape.cast, model=sql.Literal(model))
     max_distance = 1 - thresholds.review_embedding
     fetch = thresholds.semantic_limit * window.overfetch
     while True:

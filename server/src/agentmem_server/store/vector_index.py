@@ -5,6 +5,7 @@ import logging
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 import psycopg
 from psycopg import sql
@@ -25,6 +26,28 @@ ENTITY_VECTORS = VectorTable(table="entity_embeddings", key="entity_id")
 VECTOR_TABLES = (FACT_VECTORS, ENTITY_VECTORS)
 
 
+class VectorPrecision(StrEnum):
+    FULL = "full"
+    HALF = "half"
+
+    @property
+    def type_name(self) -> str:
+        return "halfvec" if self is VectorPrecision.HALF else "vector"
+
+    def cast(self, dimensions: int) -> sql.Composed:
+        return sql.SQL("{}({})").format(sql.SQL(self.type_name), sql.Literal(dimensions))
+
+
+@dataclass(frozen=True)
+class IndexShape:
+    dimensions: int
+    precision: VectorPrecision = VectorPrecision.FULL
+
+    @property
+    def cast(self) -> sql.Composed:
+        return self.precision.cast(self.dimensions)
+
+
 @dataclass(frozen=True)
 class IndexSpec:
     model: str
@@ -32,13 +55,24 @@ class IndexSpec:
     m: int
     ef_construction: int
     vectors: VectorTable = FACT_VECTORS
+    precision: VectorPrecision = VectorPrecision.FULL
 
     @property
     def name(self) -> str:
-        return f"{self.vectors.table}_hnsw_" + hashlib.sha256(self.model.encode()).hexdigest()[:16]
+        return index_name(self.vectors, self.model, self.precision)
+
+    @property
+    def shape(self) -> IndexShape:
+        return IndexShape(self.dimensions, self.precision)
+
+
+def index_name(vectors: VectorTable, model: str, precision: VectorPrecision) -> str:
+    kind = "_half" if precision is VectorPrecision.HALF else ""
+    return f"{vectors.table}_hnsw{kind}_" + hashlib.sha256(model.encode()).hexdigest()[:16]
 
 
 ITERATIVE_SCAN_SINCE = (0, 8, 0)
+HALF_PRECISION_SINCE = (0, 7, 0)
 
 
 @dataclass
@@ -46,12 +80,16 @@ class VectorIndexes:
     status: str = "off"
     error: str | None = None
     iterative_scan: bool = False
-    _ready: dict[tuple[str, str], int] = field(default_factory=dict)
+    _ready: dict[tuple[str, str], IndexShape] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
-    def dimensions_for(self, model: str, vectors: VectorTable = FACT_VECTORS) -> int | None:
+    def shape_for(self, model: str, vectors: VectorTable = FACT_VECTORS) -> IndexShape | None:
         with self._lock:
             return self._ready.get((vectors.table, model))
+
+    def dimensions_for(self, model: str, vectors: VectorTable = FACT_VECTORS) -> int | None:
+        shape = self.shape_for(model, vectors)
+        return shape.dimensions if shape is not None else None
 
     def mark_building(self) -> None:
         with self._lock:
@@ -61,7 +99,7 @@ class VectorIndexes:
     def mark_ready(self, specs: Sequence[IndexSpec], *, iterative_scan: bool = False) -> None:
         with self._lock:
             for spec in specs:
-                self._ready[(spec.vectors.table, spec.model)] = spec.dimensions
+                self._ready[(spec.vectors.table, spec.model)] = spec.shape
             self.iterative_scan = iterative_scan
             self.status = "ready"
 
@@ -96,6 +134,11 @@ def supports_iterative_scan(conn: Connection) -> bool:
     return version is not None and version >= ITERATIVE_SCAN_SINCE
 
 
+def supports_half_precision(conn: Connection) -> bool:
+    version = extension_version(conn)
+    return version is not None and version >= HALF_PRECISION_SINCE
+
+
 def estimated_rows(conn: Connection, vectors: VectorTable) -> float:
     row = conn.execute(
         "SELECT greatest(reltuples, 0) AS rows FROM pg_class WHERE oid = to_regclass(%s)", (vectors.table,)
@@ -126,12 +169,13 @@ def ensure_index(conn: Connection, spec: IndexSpec) -> bool:
     conn.execute(
         sql.SQL(
             "CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {table} USING hnsw "
-            "((embedding::vector({dims})) vector_cosine_ops) WITH (m = {m}, ef_construction = {ef}) "
+            "((embedding::{cast}) {ops}) WITH (m = {m}, ef_construction = {ef}) "
             "WHERE model = {model}"
         ).format(
             name=sql.Identifier(spec.name),
             table=sql.Identifier(spec.vectors.table),
-            dims=sql.Literal(spec.dimensions),
+            cast=spec.shape.cast,
+            ops=sql.Identifier(spec.precision.type_name + "_cosine_ops"),
             m=sql.Literal(spec.m),
             ef=sql.Literal(spec.ef_construction),
             model=sql.Literal(spec.model),
@@ -140,3 +184,16 @@ def ensure_index(conn: Connection, spec: IndexSpec) -> bool:
     if index_state(conn, spec.name) != "valid":
         raise psycopg.DataError(f"vector index {spec.name} was not built")
     return True
+
+
+def drop_other_precisions(conn: Connection, spec: IndexSpec) -> list[str]:
+    if not conn.autocommit:
+        raise ValueError("dropping a vector index concurrently needs an autocommit connection")
+    dropped: list[str] = []
+    for precision in VectorPrecision:
+        name = index_name(spec.vectors, spec.model, precision)
+        if precision is spec.precision or index_state(conn, name) == "missing":
+            continue
+        conn.execute(sql.SQL("DROP INDEX CONCURRENTLY IF EXISTS {}").format(sql.Identifier(name)))
+        dropped.append(name)
+    return dropped

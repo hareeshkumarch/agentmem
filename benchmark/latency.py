@@ -31,6 +31,7 @@ from agentmem_server.services.writes import WriteService
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, ensure_project, resolve_scope, visible_scope_ids
+from agentmem_server.store.vector_index import FACT_VECTORS, index_name
 
 FIRST = ["Asha", "Ben", "Chen", "Dara", "Eli", "Farah", "Gopal", "Hana", "Ivan", "Jia", "Kofi", "Lena"]
 LAST = ["Rao", "Smith", "Okafor", "Silva", "Kim", "Novak", "Haddad", "Mehta", "Ito", "Byrne"]
@@ -123,8 +124,8 @@ def seed(runtime: Runtime, project: Project, facts: int, people: int, workers: i
 
 
 def plan_uses_index(runtime: Runtime, project: Project, scope: ScopeRef, query: str) -> bool:
-    dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
-    if dims is None:
+    shape = runtime.vector_indexes.shape_for(runtime.embedder.model_id)
+    if shape is None:
         return False
     vector = runtime.embedder.embed([query])[0]
     where, params = fact_store.time_clause(TimeFilter())
@@ -133,13 +134,19 @@ def plan_uses_index(runtime: Runtime, project: Project, scope: ScopeRef, query: 
         visible = list(visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False)))
         if runtime.vector_indexes.iterative_scan:
             conn.execute("SELECT set_config('hnsw.iterative_scan', %s, true)", (settings.hnsw_iterative_scan,))
-            statement = iterative_nearest_sql(runtime.embedder.model_id, dims, where)
+            statement = iterative_nearest_sql(runtime.embedder.model_id, shape, where)
             args = [list(vector), visible, *params, list(vector), 50]
         else:
-            statement = nearest_sql(runtime.embedder.model_id, dims, where)
+            statement = nearest_sql(runtime.embedder.model_id, shape, where)
             args = [list(vector), list(vector), 200, visible, *params, 50]
         plan = conn.execute(b"EXPLAIN " + statement.as_bytes(conn), args).fetchall()
-    return any("Index Scan using fact_embeddings_hnsw" in str(next(iter(row.values()))) for row in plan)
+    name = index_name(FACT_VECTORS, runtime.embedder.model_id, shape.precision)
+    return any(f"Index Scan using {name}" in str(next(iter(row.values()))) for row in plan)
+
+
+def _precision_of(runtime: Runtime) -> str | None:
+    shape = runtime.vector_indexes.shape_for(runtime.embedder.model_id)
+    return shape.precision.value if shape is not None else None
 
 
 def queries(rng: random.Random, people: int, count: int) -> list[str]:
@@ -259,6 +266,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "fuzzy_statements": args.fuzzy_statements,
             "vector_query_uses_index": plan_uses_index(runtime, project, scope, texts[0]),
             "iterative_index_scan": runtime.vector_indexes.iterative_scan,
+            "index_precision": _precision_of(runtime),
             "reused_database": args.reuse is not None,
             "extra_writes": args.extra_writes if args.reuse is not None else 0,
             "seed_seconds": round(seed_seconds, 1) if seed_seconds is not None else None,

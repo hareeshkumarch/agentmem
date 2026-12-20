@@ -4,13 +4,12 @@ import uuid
 from dataclasses import replace
 
 from agentmem_server.domain.models import ScopeRef
-from agentmem_server.services.indexing import index_spec
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.entities import _semantic_exact, _semantic_indexed, entities_named_in
 from agentmem_server.store.scopes import Project, ensure_project, resolve_scope, visible_scope_ids
 from agentmem_server.store.vector_index import ENTITY_VECTORS, index_state
 
-from .helpers import remember
+from .helpers import built_spec, remember
 
 NAMES = ["Lena Novak", "Ivan Novak", "Hyderabad Office", "Coimbatore Campus", "Blue Hatchback", "Green Tea Shop"]
 
@@ -26,7 +25,7 @@ def fresh_project(runtime: Runtime) -> Project:
 
 
 def test_entity_embeddings_have_their_own_index(runtime: Runtime):
-    spec = index_spec(runtime, ENTITY_VECTORS)
+    spec = built_spec(runtime, ENTITY_VECTORS)
     assert spec.name.startswith("entity_embeddings_hnsw_")
     with runtime.db.snapshot(system=True) as conn:
         assert index_state(conn, spec.name) == "valid"

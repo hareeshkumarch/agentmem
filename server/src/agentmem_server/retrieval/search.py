@@ -15,7 +15,7 @@ from agentmem_server.retrieval.fusion import recency_factor, reciprocal_rank_fus
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
-from agentmem_server.store.vector_index import FACT_VECTORS, estimated_rows
+from agentmem_server.store.vector_index import FACT_VECTORS, IndexShape, estimated_rows
 from agentmem_server.telemetry import tracer
 
 
@@ -61,29 +61,29 @@ def visible_embeddings(conn: Connection, model: str) -> int:
     return int(row["n"]) if row is not None else 0
 
 
-def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
+def nearest_sql(model: str, shape: IndexShape, where: str) -> sql.Composed:
     return sql.SQL(
         "WITH nearest AS ("
-        " SELECT fe.fact_id, fe.embedding::vector({dims}) <=> %s::vector({dims}) AS distance"
+        " SELECT fe.fact_id, fe.embedding::{cast} <=> %s::{cast} AS distance"
         " FROM fact_embeddings fe WHERE fe.model = {model}"
-        " ORDER BY fe.embedding::vector({dims}) <=> %s::vector({dims}) LIMIT %s"
+        " ORDER BY fe.embedding::{cast} <=> %s::{cast} LIMIT %s"
         "), hits AS ("
         " SELECT f.id, n.distance FROM nearest n JOIN facts f ON f.id = n.fact_id"
         " WHERE f.scope_id = ANY(%s) AND {where} ORDER BY n.distance, f.id LIMIT %s"
         ") SELECT (SELECT count(*) FROM nearest) AS fetched,"
         " coalesce((SELECT array_agg(id ORDER BY distance, id) FROM hits), '{{}}'::uuid[]) AS ids"
-    ).format(dims=sql.Literal(dimensions), model=sql.Literal(model), where=sql.SQL(where))
+    ).format(cast=shape.cast, model=sql.Literal(model), where=sql.SQL(where))
 
 
-def iterative_nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
+def iterative_nearest_sql(model: str, shape: IndexShape, where: str) -> sql.Composed:
     return sql.SQL(
         "WITH nearest AS MATERIALIZED ("
-        " SELECT fe.fact_id, fe.embedding::vector({dims}) <=> %s::vector({dims}) AS distance"
+        " SELECT fe.fact_id, fe.embedding::{cast} <=> %s::{cast} AS distance"
         " FROM fact_embeddings fe JOIN facts f ON f.id = fe.fact_id"
         " WHERE fe.model = {model} AND f.scope_id = ANY(%s) AND {where}"
-        " ORDER BY fe.embedding::vector({dims}) <=> %s::vector({dims}) LIMIT %s"
+        " ORDER BY fe.embedding::{cast} <=> %s::{cast} LIMIT %s"
         ") SELECT fact_id FROM nearest ORDER BY distance, fact_id"
-    ).format(dims=sql.Literal(dimensions), model=sql.Literal(model), where=sql.SQL(where))
+    ).format(cast=shape.cast, model=sql.Literal(model), where=sql.SQL(where))
 
 
 def _iterative_vector_ranked(
@@ -93,10 +93,10 @@ def _iterative_vector_ranked(
     model: str,
     vector: Sequence[float],
     limit: int,
-    dimensions: int,
+    shape: IndexShape,
     settings: RetrievalSettings,
 ) -> list[UUID] | None:
-    if len(vector) != dimensions:
+    if len(vector) != shape.dimensions:
         return None
     conn.execute(
         "SELECT set_config('hnsw.iterative_scan', %s, true), set_config('hnsw.ef_search', %s, true),"
@@ -108,7 +108,7 @@ def _iterative_vector_ranked(
         ),
     )
     rows = conn.execute(
-        iterative_nearest_sql(model, dimensions, clause.where),
+        iterative_nearest_sql(model, shape, clause.where),
         [vector_param(vector), list(visible), *clause.params, vector_param(vector), limit],
     ).fetchall()
     ids: list[UUID] = [row["fact_id"] for row in rows]
@@ -122,10 +122,10 @@ def _indexed_vector_ranked(
     model: str,
     vector: Sequence[float],
     limit: int,
-    dimensions: int,
+    shape: IndexShape,
     settings: RetrievalSettings,
 ) -> list[UUID] | None:
-    if len(vector) != dimensions:
+    if len(vector) != shape.dimensions:
         return None
     where, params = clause.where, list(clause.params)
     fetch = limit * settings.vector_overfetch
@@ -133,7 +133,7 @@ def _indexed_vector_ranked(
         window = min(fetch, settings.hnsw_max_ef_search)
         conn.execute(sql.SQL("SET LOCAL hnsw.ef_search = {}").format(sql.Literal(window)))
         row = conn.execute(
-            nearest_sql(model, dimensions, where),
+            nearest_sql(model, shape, where),
             [vector_param(vector), vector_param(vector), window, list(visible), *params, limit],
         ).fetchone()
         if row is None:
@@ -220,7 +220,7 @@ def search_facts(
     settings: RetrievalSettings,
     reference_time: datetime,
     numbers_must_match: bool,
-    index_dimensions: int | None = None,
+    index: IndexShape | None = None,
     iterative_scan: bool = False,
     filters: FactFilter | None = None,
     distinct: bool = True,
@@ -234,9 +234,9 @@ def search_facts(
         if vector is None:
             return []
         found: list[UUID] | None = None
-        if index_dimensions is not None and estimated_rows(channel, FACT_VECTORS) >= settings.vector_index_min_rows:
+        if index is not None and estimated_rows(channel, FACT_VECTORS) >= settings.vector_index_min_rows:
             ranked = _iterative_vector_ranked if iterative_scan else _indexed_vector_ranked
-            found = ranked(channel, visible, clause, model, vector, pool, index_dimensions, settings)
+            found = ranked(channel, visible, clause, model, vector, pool, index, settings)
         if found is None:
             found = _vector_ranked(channel, visible, clause, model, vector, pool)
         return found

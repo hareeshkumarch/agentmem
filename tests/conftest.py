@@ -71,7 +71,7 @@ def runtime(database_url: str) -> Iterator[Runtime]:
 
 @pytest.fixture
 def project(runtime: Runtime) -> Project:
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         return ensure_project(conn, "test-" + uuid.uuid4().hex)
 
 
@@ -96,6 +96,6 @@ def client(database_url: str, extractor: ScriptedExtractor) -> Iterator[TestClie
 
 @pytest.fixture
 def api_key(runtime: Runtime) -> str:
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         project = ensure_project(conn, "api-" + uuid.uuid4().hex)
         return issue_key(conn, project.id, "test")

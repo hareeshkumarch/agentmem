@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from typing import Any
+from uuid import UUID
 
 import numpy as np
 import psycopg
@@ -23,14 +24,24 @@ def vector_param(values: Sequence[float]) -> NDArray[np.float32]:
     return np.asarray(values, dtype=np.float32)
 
 
-def _configure(statement_timeout_ms: int) -> Any:
+def _configure(statement_timeout_ms: int, role: str) -> Any:
     def configure(conn: psycopg.Connection[Any]) -> None:
         register_vector(conn)
         conn.execute(sql.SQL("SET statement_timeout = {}").format(sql.Literal(int(statement_timeout_ms))))
         conn.execute("SET TIME ZONE 'UTC'")
+        if role:
+            conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
         conn.commit()
 
     return configure
+
+
+def _tenant(conn: Connection, project_id: UUID | None, system: bool) -> None:
+    conn.execute(
+        "SELECT set_config('agentmem.project_id', %s, false), set_config('agentmem.system', %s, false)",
+        (str(project_id) if project_id is not None else "", "on" if system else ""),
+    )
+    conn.commit()
 
 
 class Database:
@@ -40,7 +51,7 @@ class Database:
             min_size=settings.pool_min_size,
             max_size=settings.pool_max_size,
             kwargs={"row_factory": dict_row, "autocommit": False},
-            configure=_configure(settings.statement_timeout_ms),
+            configure=_configure(settings.statement_timeout_ms, settings.database_role),
             open=False,
         )
         self._reader_size = settings.reader_pool_max_size
@@ -50,7 +61,7 @@ class Database:
                 min_size=0,
                 max_size=self._reader_size,
                 kwargs={"row_factory": dict_row, "autocommit": False},
-                configure=_configure(settings.statement_timeout_ms),
+                configure=_configure(settings.statement_timeout_ms, settings.database_role),
                 open=False,
             )
             if self._reader_size > 0
@@ -77,36 +88,51 @@ class Database:
         return self._workers is not None
 
     @contextmanager
-    def connection(self) -> Iterator[Connection]:
+    def connection(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
         with self._pool.connection() as conn:
+            _tenant(conn, project_id, system)
             yield conn
 
     @contextmanager
-    def transaction(self) -> Iterator[Connection]:
-        with self._pool.connection() as conn, conn.transaction():
-            yield conn
+    def transaction(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
+        with self._pool.connection() as conn:
+            _tenant(conn, project_id, system)
+            with conn.transaction():
+                yield conn
 
     @contextmanager
-    def snapshot(self) -> Iterator[Connection]:
-        with self._pool.connection() as conn, conn.transaction():
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-            yield conn
+    def snapshot(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
+        with self._pool.connection() as conn:
+            _tenant(conn, project_id, system)
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                yield conn
 
-    def _in_snapshot[T](self, snapshot_id: str, task: Callable[[Connection], T]) -> T:
+    def _in_snapshot[T](self, snapshot_id: str, tenant: tuple[UUID | None, bool], task: Callable[[Connection], T]) -> T:
         if self._readers is None:
             raise RuntimeError("parallel reads are turned off")
-        with self._readers.connection() as conn, conn.transaction():
-            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-            conn.execute(sql.SQL("SET TRANSACTION SNAPSHOT {}").format(sql.Literal(snapshot_id)))
-            return task(conn)
+        with self._readers.connection() as conn:
+            _tenant(conn, *tenant)
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                conn.execute(sql.SQL("SET TRANSACTION SNAPSHOT {}").format(sql.Literal(snapshot_id)))
+                return task(conn)
 
     def run_in_snapshot[T](self, conn: Connection, tasks: Mapping[str, Callable[[Connection], T]]) -> dict[str, T]:
         names = list(tasks)
         if self._workers is None or len(names) < 2:
             return {name: tasks[name](conn) for name in names}
-        snapshot_id = str(fetch_one(conn, "SELECT pg_export_snapshot() AS id")["id"])
+        row = fetch_one(
+            conn,
+            "SELECT pg_export_snapshot() AS id, current_setting('agentmem.project_id', true) AS project,"
+            " current_setting('agentmem.system', true) = 'on' AS system",
+        )
+        tenant = (UUID(row["project"]) if row["project"] else None, bool(row["system"]))
+        snapshot_id = str(row["id"])
         pending: dict[str, Future[T]] = {
-            name: self._workers.submit(contextvars.copy_context().run, self._in_snapshot, snapshot_id, tasks[name])
+            name: self._workers.submit(
+                contextvars.copy_context().run, self._in_snapshot, snapshot_id, tenant, tasks[name]
+            )
             for name in names[1:]
         }
         try:

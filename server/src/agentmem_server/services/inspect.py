@@ -121,7 +121,7 @@ class InspectService:
         return visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
 
     def fact_history(self, project: Project, scope: ScopeRef, fact_id: UUID) -> FactHistory:
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             visible = self._visible(conn, project, scope)
             fact = fact_store.get_fact(conn, fact_id, visible)
             versions = fact_store.lineage_versions(conn, fact.lineage_id, visible)
@@ -141,7 +141,7 @@ class InspectService:
             )
 
     def provenance(self, project: Project, scope: ScopeRef, fact_id: UUID) -> FactProvenance:
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             visible = self._visible(conn, project, scope)
             fact = fact_store.get_fact(conn, fact_id, visible)
             sources = fact_store.fact_sources(conn, fact.id)
@@ -155,7 +155,7 @@ class InspectService:
             )
 
     def entity_timeline(self, project: Project, scope: ScopeRef, entity_id: UUID) -> EntityTimeline:
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             visible = self._visible(conn, project, scope)
             entity = get_entity(conn, entity_id, visible)
             return EntityTimeline(
@@ -200,14 +200,14 @@ class InspectService:
             clauses.append("seq < %s")
             params.append(before_seq)
         params.append(limit)
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             rows = conn.execute(
                 f"SELECT * FROM operations WHERE {' AND '.join(clauses)} ORDER BY seq DESC LIMIT %s", params
             ).fetchall()
         return [operation_from_row(row) for row in rows]
 
     def runs(self, project: Project, limit: int, parent_run_id: str | None = None) -> list[RunSummary]:
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             rows = conn.execute(
                 "SELECT e.run_id, r.parent_run_id, min(at) AS first_at, max(at) AS last_at, max(step) AS max_step, "
                 "count(*) FILTER (WHERE source = 'read') AS reads, "
@@ -225,7 +225,7 @@ class InspectService:
         return [RunSummary(**row) for row in rows]
 
     def step(self, project: Project, run_id: str, step: int) -> StepView:
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             events = conn.execute(
                 "SELECT step, at, scope_id FROM reads WHERE project_id = %s AND run_id = %s "
                 "UNION ALL SELECT step, at, scope_id FROM operations WHERE project_id = %s AND run_id = %s",

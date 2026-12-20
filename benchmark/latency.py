@@ -128,7 +128,7 @@ def plan_uses_index(runtime: Runtime, project: Project, scope: ScopeRef, query: 
         return False
     vector = runtime.embedder.embed([query])[0]
     where, params = fact_store.time_clause(TimeFilter())
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(project.id) as conn:
         visible = list(visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False)))
         plan = conn.execute(
             b"EXPLAIN " + nearest_sql(runtime.embedder.model_id, dims, where).as_bytes(conn),
@@ -216,9 +216,9 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             seed_seconds = time.perf_counter() - started
         elif args.extra_writes > 0:
             writes = seed(runtime, project, args.extra_writes, people, args.workers, args.seed + 1)
-        with db.connection() as conn:
-            conn.execute("ANALYZE")
-            conn.commit()
+        with connect(url, vectors=False) as owner:
+            owner.execute("ANALYZE")
+            owner.commit()
         rng = random.Random(args.seed)
         scope = ScopeRef(user="user-0")
         texts = queries(rng, people, args.queries)
@@ -236,7 +236,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         )
         search, context = measure_reads(reads, project, scope, texts)
         search_exact, context_exact = measure_reads(exact, project, scope, texts)
-        with db.connection() as conn:
+        with db.connection(system=True) as conn:
             stored = conn.execute("SELECT count(*) AS n FROM facts").fetchone()
             visible = conn.execute(
                 "SELECT count(*) AS n FROM facts f JOIN scopes s ON s.id = f.scope_id WHERE s.name = 'user-0'"

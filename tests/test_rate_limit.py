@@ -36,7 +36,7 @@ def limited(database_url: str) -> Iterator[TestClient]:
 
 
 def new_key(runtime: Runtime) -> tuple[uuid.UUID, str]:
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         project = ensure_project(conn, "limits-" + uuid.uuid4().hex)
         return project.id, issue_key(conn, project.id, "test")
 
@@ -51,7 +51,7 @@ def test_requests_beyond_the_burst_get_429_with_retry_after(limited: TestClient,
     assert refused.json()["error"]["code"] == "rate_limited"
     assert 1 <= int(refused.headers["Retry-After"]) <= 1
     assert limited.get("/v1/scopes", headers={"Authorization": f"Bearer {other}"}).status_code == 200
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         conn.execute(
             "UPDATE rate_buckets SET updated_at = updated_at - interval '2 seconds' WHERE project_id = %s",
             (project_id,),
@@ -74,7 +74,7 @@ def test_concurrent_takes_never_exceed_the_burst(runtime: Runtime):
 
     def worker() -> None:
         start.wait()
-        with runtime.db.transaction() as conn:
+        with runtime.db.transaction(system=True) as conn:
             result = take(conn, project_id, bucket) is None
         with lock:
             allowed.append(result)
@@ -91,7 +91,7 @@ def test_concurrent_takes_never_exceed_the_burst(runtime: Runtime):
 def test_refused_take_reports_how_long_to_wait(runtime: Runtime):
     project_id, _ = new_key(runtime)
     bucket = Bucket(per_second=0.5, burst=1)
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         assert take(conn, project_id, bucket) is None
         wait = take(conn, project_id, bucket)
     assert wait is not None

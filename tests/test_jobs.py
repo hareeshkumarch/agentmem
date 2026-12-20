@@ -155,7 +155,7 @@ def test_cancelling_during_extraction_applies_nothing(runtime: Runtime, project:
 def test_expired_lease_is_taken_over_and_the_first_worker_cannot_finish(runtime: Runtime, project: Project):
     rt = with_extractor(runtime, ScriptedExtractor())
     job_id = submit(rt, project)
-    with rt.db.transaction() as conn:
+    with rt.db.transaction(project.id) as conn:
         stuck = job_store.claim_next(conn, "crashed", lease_seconds=0.01)
     assert stuck is not None and stuck.id == job_id
     time.sleep(0.05)
@@ -163,7 +163,7 @@ def test_expired_lease_is_taken_over_and_the_first_worker_cannot_finish(runtime:
     view = status_of(rt, project, job_id)
     assert view.status is JobStatus.SUCCEEDED
     assert view.attempts == 2
-    with rt.db.transaction() as conn:
+    with rt.db.transaction(project.id) as conn:
         assert job_store.finish(conn, job_id, "crashed", JobStatus.FAILED, error="late") is False
 
 
@@ -171,7 +171,7 @@ def test_work_committed_before_a_crash_is_not_applied_twice(runtime: Runtime, pr
     extractor = ScriptedExtractor()
     rt = with_extractor(runtime, extractor)
     job_id = submit(rt, project)
-    with rt.db.transaction() as conn:
+    with rt.db.transaction(project.id) as conn:
         claimed = job_store.claim_next(conn, "crashed", lease_seconds=0.01)
     assert claimed is not None
     worker = JobWorker(rt, "crashed")

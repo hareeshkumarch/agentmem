@@ -179,7 +179,7 @@ class EraseService:
         self._rt = runtime
 
     def preview(self, project: Project, scope: ScopeRef, request: EraseRequest) -> ErasePreview:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             plan = self._plan(conn, project, scope, request)
             preview = self._describe(conn, project, request, plan)
             conn.rollback()
@@ -187,12 +187,12 @@ class EraseService:
 
     @traced("agentmem.erase")
     def erase(self, project: Project, scope: ScopeRef, request: EraseRequest, ctx: WriteContext) -> EraseReport:
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (hash_lock(project.id),))
             plan = self._plan(conn, project, scope, request)
             deleted, redacted, erasure_id, erased_ids = self._execute(conn, project, request, plan, ctx)
         vectors = self._probe_vectors(plan.probes)
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             report = self._verify(conn, project, request, plan, erasure_id, erased_ids, deleted, redacted, vectors)
             conn.execute(
                 "UPDATE erasures SET verified = %s, report = %s WHERE id = %s",
@@ -201,7 +201,7 @@ class EraseService:
             return ctx.finish(conn, report)
 
     def get_report(self, project: Project, erasure_id: UUID) -> EraseReport:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             row = conn.execute(
                 "SELECT report FROM erasures WHERE id = %s AND project_id = %s", (erasure_id, project.id)
             ).fetchone()

@@ -56,6 +56,11 @@ def _vector_ranked(
     return [row["id"] for row in rows]
 
 
+def visible_embeddings(conn: Connection, model: str) -> int:
+    row = conn.execute("SELECT count(*) AS n FROM fact_embeddings WHERE model = %s", (model,)).fetchone()
+    return int(row["n"]) if row is not None else 0
+
+
 def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
     return sql.SQL(
         "WITH nearest AS ("
@@ -94,7 +99,7 @@ def _indexed_vector_ranked(
         if row is None:
             return None
         ids: list[UUID] = list(row["ids"])
-        if len(ids) >= limit or row["fetched"] < window:
+        if len(ids) >= limit or (row["fetched"] < window and row["fetched"] >= visible_embeddings(conn, model)):
             return ids
         if window >= settings.hnsw_max_ef_search:
             return None

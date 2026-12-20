@@ -86,7 +86,7 @@ def test_scope_filter_hides_sibling_agents_but_keeps_shared_changes(runtime: Run
     )
     pune = remember(runtime, project, "lives_in", "Pune", scope=ScopeRef(user="hareesh"))
     seen, _ = drain(service, project, ScopeRef(user="hareesh", agent="a"), start, until=touching(tea, pune))
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(project.id) as conn:
         agent_a = resolve_scope(conn, project, ScopeRef(user="hareesh", agent="a"), create=False)
         agent_b = resolve_scope(conn, project, ScopeRef(user="hareesh", agent="b"), create=False)
         user = resolve_scope(conn, project, ScopeRef(user="hareesh"), create=False)

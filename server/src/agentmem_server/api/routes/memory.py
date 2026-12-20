@@ -80,7 +80,7 @@ def episodes(
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[EpisodeView]:
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         result = list_episodes(conn, visible, run_id, limit, offset)
         conn.rollback()
@@ -89,7 +89,7 @@ def episodes(
 
 @router.get("/episodes/{episode_id}", response_model=EpisodeView)
 def episode(episode_id: UUID, services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep) -> EpisodeView:
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         result = get_episode(conn, episode_id, visible)
         conn.rollback()
@@ -137,7 +137,7 @@ def facts(
         known_at=ensure_aware(known_at) if known_at else None,
         include_history=include_history,
     )
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         result = fact_store.query_facts(
             conn,
@@ -155,7 +155,7 @@ def facts(
 
 @router.get("/facts/{fact_id}", response_model=FactView)
 def fact(fact_id: UUID, services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep) -> FactView:
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         result = fact_store.get_fact(conn, fact_id, visible)
         conn.rollback()

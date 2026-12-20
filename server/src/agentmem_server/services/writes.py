@@ -88,7 +88,7 @@ class WriteService:
     def register_predicate(self, project: Project, data: PredicateInput, ctx: WriteContext) -> PredicateView:
         name = predicate_store.predicate_name(data.name)
         vectors = self._rt.embed_many([predicate_text(name, data.description)])
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             existing = predicate_store.get_predicate(conn, project.id, name)
             if existing is not None:
                 if (
@@ -133,7 +133,7 @@ class WriteService:
 
     def update_predicate(self, project: Project, name: str, patch: PredicatePatch, ctx: WriteContext) -> PredicateView:
         clean = predicate_store.predicate_name(name)
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             view = predicate_store.update_predicate(
                 conn,
                 project_id=project.id,
@@ -170,7 +170,7 @@ class WriteService:
     def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
         prepared = self._prepare(project, scope, data, self._policies.current(project))
         vectors = self._rt.embed_many(prepared.texts)
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             return ctx.finish(conn, self._remember_in(conn, project, scope, prepared, vectors, ctx))
 
     @traced("agentmem.remember_many")
@@ -202,7 +202,7 @@ class WriteService:
         )
         outcomes: dict[int, BatchItem] = {}
         try:
-            with self._rt.db.transaction() as conn:
+            with self._rt.db.transaction(project.id) as conn:
                 for index in order:
                     if index in failures:
                         failed = failures[index]
@@ -307,7 +307,7 @@ class WriteService:
         self, project: Project, scope: ScopeRef, fact_id: UUID, target_kind: ScopeKind, ctx: WriteContext
     ) -> WriteResult:
         model = self._rt.embedder.model_id
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             caller = resolve_scope(conn, project, scope, create=False)
             fact = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, caller))
             if fact.superseded_at is not None or fact.status is not FactStatus.ASSERTED:
@@ -321,7 +321,7 @@ class WriteService:
         object_name = fact.object.entity.name if fact.object.entity is not None else None
         vectors = self._rt.embed_many([fact.subject.name, object_name or "", fact.statement])
         embedding = stored["embedding"].to_list() if stored is not None else vectors[fact.statement]
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             visible = visible_scope_ids(conn, target_scope)
             predicate = predicate_store.require_predicate(conn, project.id, fact.predicate)
             subject = resolve_or_create_entity(
@@ -417,7 +417,7 @@ class WriteService:
     def correct(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext
     ) -> WriteResult:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             scope_id = resolve_scope(conn, project, scope, create=False)
             target = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, scope_id))
             object_name = None
@@ -430,7 +430,7 @@ class WriteService:
             target.subject.name, target.predicate, names.object_entity or value, negate=False
         )
         vectors = self._rt.embed_many([names.object_entity or "", draft])
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             target_scope = target.scope_id
             visible = visible_scope_ids(conn, target_scope)
             predicate = predicate_store.require_predicate(conn, project.id, target.predicate)
@@ -496,7 +496,7 @@ class WriteService:
     def retract(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: RetractionInput, ctx: WriteContext
     ) -> WriteResult:
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             scope_id = resolve_scope(conn, project, scope, create=False)
             target = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, scope_id))
             predicate = predicate_store.require_predicate(conn, project.id, target.predicate)
@@ -558,7 +558,7 @@ class WriteService:
         needs_subject = subject is None and data.subject_id is not None
         needs_object = data.object is not None and data.object.entity_id is not None
         if needs_subject or needs_object:
-            with self._rt.db.connection() as conn:
+            with self._rt.db.connection(project.id) as conn:
                 scope_id = resolve_scope(conn, project, scope, create=False)
                 visible = visible_scope_ids(conn, scope_id)
                 if needs_subject and data.subject_id is not None:

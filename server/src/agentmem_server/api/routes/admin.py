@@ -56,7 +56,7 @@ def project_info(services: ServicesDep, project: ProjectDep) -> ProjectInfo:
 
 @router.get("/predicates", response_model=list[PredicateView])
 def predicates(services: ServicesDep, project: ProjectDep) -> list[PredicateView]:
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         result = list_predicates(conn, project.id)
         conn.rollback()
     return result
@@ -110,7 +110,7 @@ def erasure(erasure_id: UUID, services: ServicesDep, project: ProjectDep) -> Era
 
 @router.post("/maintenance/expire", response_model=ExpiryResult)
 def expire(services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep, ctx: ContextDep) -> ExpiryResult:
-    with services.runtime.db.transaction() as conn:
+    with services.runtime.db.transaction(project.id) as conn:
         scope_ids = subtree_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         expired = sweep_expired(conn, project.id, scope_ids, ctx)
         purged = purge_expired(conn, project.id, services.runtime.settings.idempotency_retention_hours)

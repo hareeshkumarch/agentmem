@@ -17,7 +17,7 @@ router = APIRouter(prefix="/v1")
 
 @router.get("/scopes", response_model=list[ScopeView])
 def scopes(services: ServicesDep, project: ProjectDep) -> list[ScopeView]:
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         result = list_scopes(conn, project)
         conn.rollback()
     return result
@@ -32,7 +32,7 @@ def entities(
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[EntityView]:
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(project.id) as conn:
         visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
         result = list_entities(conn, visible, q, limit, offset)
         conn.rollback()

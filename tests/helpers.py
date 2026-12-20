@@ -52,7 +52,7 @@ def remember(
 def current(
     runtime: Runtime, project: Project, predicate: str, time: TimeFilter | None = None, scope: ScopeRef = USER
 ) -> list[FactView]:
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=True))
         facts = fact_store.query_facts(
             conn,
@@ -73,7 +73,7 @@ def displays(facts: list[FactView]) -> list[str]:
 
 
 def db_now(runtime: Runtime) -> datetime:
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(system=True) as conn:
         row = conn.execute("SELECT clock_timestamp() AS now").fetchone()
         conn.rollback()
     assert row is not None

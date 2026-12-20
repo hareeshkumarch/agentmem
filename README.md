@@ -21,7 +21,7 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 |---|---|
 | `server/` | FastAPI service, Postgres schema, resolver, retrieval, erase and inspection services |
 | `sdk/` | Typed Python client (`Memory`, `AsyncMemory`) with a run context that tags every call with run and step |
-| `mcp/` | MCP server with five tools for any MCP client |
+| `mcp/` | MCP server with twelve tools for any MCP client |
 | `inspector/` | Next.js memory inspector: facts over time, runs and steps, provenance, operation log, erase, duplicate review, jobs and policy |
 | `tests/` | Unit, integration, property (Hypothesis), API, SDK and MCP tests against real Postgres |
 | `tools/check_rules.py` | AST check that no Python file imports `re` or contains a docstring |
@@ -69,7 +69,7 @@ mem.remember_fact("Hareesh", "lives_in", entity="Hyderabad", cardinality="one", 
 }
 ```
 
-Tools: `memory_search`, `memory_remember`, `memory_correct`, `memory_forget`, `memory_history`. Each MCP session becomes a run, and each tool call a step, so MCP reads show up in the inspector.
+Tools: `memory_search`, `memory_context` (a token-budgeted block), `memory_remember`, `memory_remember_fact` (one structured fact, no extraction), `memory_remember_later` and `memory_job` (background saves), `memory_correct`, `memory_retract`, `memory_publish` (share with the user or project scope), `memory_changes` (change feed with a cursor), `memory_forget` and `memory_history`. Each MCP session becomes a run, and each tool call a step, so MCP reads show up in the inspector.
 
 ### Inspector
 
@@ -100,11 +100,20 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
 | `AGENTMEM_RETRIEVAL_VECTOR_INDEX` | `hnsw` | Builds an HNSW index per embedding model in the background at startup (or run `agentmem-server index`); `/health` reports its state. Searches over-fetch from the index and fall back to an exact scan when filters leave too few results. `none` keeps exact scans only |
 | `AGENTMEM_JOBS_WORKERS` | `1` | Job workers inside the API process; `0` leaves jobs to `agentmem-server worker` processes. `AGENTMEM_JOBS_MAX_ATTEMPTS`, `..._BACKOFF_SECONDS` and `..._LEASE_SECONDS` tune retries |
+| `AGENTMEM_DATABASE_ROLE` | `agentmem_app` | Role the API's connections switch to so row-level security applies; empty keeps the connecting user |
 | `AGENTMEM_READER_POOL_MAX_SIZE` | `8` | Extra read connections used to run a search's vector, full-text and entity channels at the same time on one shared snapshot; `0` runs them one after another |
 | `AGENTMEM_RETRIEVAL_FUZZY_STATEMENTS` | `false` | Adds whole-statement trigram matching as a fourth search channel. It helps with typos outside names but cost about 90 ms per search at 100k facts |
 | `AGENTMEM_TELEMETRY_EXPORTER` | `none` | `otlp` sends OpenTelemetry traces to the endpoint in the standard `OTEL_EXPORTER_OTLP_*` variables, `console` prints them. Needs the `otel` extra (included in the Docker image). See Tracing below |
 | `AGENTMEM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `0` (off) | Per-project token bucket kept in Postgres, so it holds across API processes; `AGENTMEM_RATE_LIMIT_BURST` (default 60) sets the bucket size. Refused requests get 429 with `Retry-After`, which the SDK waits for (capped by `RetryPolicy.max_wait_seconds`) |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
+
+## Project isolation in Postgres
+
+Every table that holds project data has row-level security turned on and forced. A policy lets a row through only when its `project_id` matches the project the connection is working for, which the server sets on every connection it takes from the pool. The API's pool switches to the `agentmem_app` role (`AGENTMEM_DATABASE_ROLE`), which is not a superuser and cannot bypass row security, so even a query that forgets its project filter sees only the current project. New rows take the current project by default, and composite foreign keys stop a row in one project from pointing at another project's scope, entity, fact or episode.
+
+A few tasks have to look across projects and say so explicitly: finding the project for an API key, claiming the next background job, and building vector indexes. Tests check that every table with a `project_id` column is protected, so a new table without a policy fails CI.
+
+Migration 0012 creates the `agentmem_app` role, so the user that runs `agentmem-server migrate` needs permission to create roles. Migrations and index builds connect as that user, not through the pool.
 
 ## Tracing
 

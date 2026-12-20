@@ -81,7 +81,7 @@ class ReadService:
             return None, [f"vector search skipped: {exc}"]
 
     def _prepare(self, project: Project, scope: ScopeRef, ctx: WriteContext) -> tuple[UUID, list[UUID]]:
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             visible = visible_scope_ids(conn, scope_id)
             register_run(conn, project.id, ctx)
@@ -94,7 +94,7 @@ class ReadService:
         time = _normalized(request.time)
         vector, degraded = self._query_vector(request.query)
         scope_id, visible = self._prepare(project, scope, ctx)
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             hits = search_facts(
                 conn,
                 visible=visible,
@@ -130,7 +130,7 @@ class ReadService:
         retrieval = self._rt.settings.retrieval
         reference = time.as_of or time.known_at or datetime.now(UTC)
         scope_id, visible = self._prepare(project, scope, ctx)
-        with self._rt.db.snapshot() as conn:
+        with self._rt.db.snapshot(project.id) as conn:
             hits = search_facts(
                 conn,
                 visible=visible,

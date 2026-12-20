@@ -85,7 +85,7 @@ def _assert_no_overlap(facts) -> None:
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(ops=operations)
 def test_random_histories_keep_bitemporal_invariants(runtime, ops):
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         project = ensure_project(conn, "prop-" + uuid.uuid4().hex)
     writes = WriteService(runtime)
     erase = EraseService(runtime)
@@ -155,11 +155,11 @@ def test_random_histories_keep_bitemporal_invariants(runtime, ops):
                 project, USER, EraseRequest(target=EraseTargetKind.FACT, fact_id=target.id), WriteContext()
             )
             assert not report.leftover_rows
-            with runtime.db.connection() as conn:
+            with runtime.db.connection(system=True) as conn:
                 rows = conn.execute("SELECT id FROM facts WHERE lineage_id = %s", (target.lineage_id,)).fetchall()
                 conn.rollback()
             assert rows == []
-            with runtime.db.connection() as conn:
+            with runtime.db.connection(system=True) as conn:
                 gone = conn.execute(
                     "SELECT target_id FROM tombstones WHERE lineage_id = %s", (target.lineage_id,)
                 ).fetchall()

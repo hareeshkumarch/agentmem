@@ -114,6 +114,11 @@ def _semantic_exact(
     return [(row["entity_id"], float(row["similarity"])) for row in rows]
 
 
+def _visible_entity_embeddings(conn: Connection, model: str) -> int:
+    row = conn.execute("SELECT count(*) AS n FROM entity_embeddings WHERE model = %s", (model,)).fetchone()
+    return int(row["n"]) if row is not None else 0
+
+
 def _semantic_indexed(
     conn: Connection,
     visible: Sequence[UUID],
@@ -156,7 +161,7 @@ def _semantic_indexed(
         if row is None:
             return None
         found = list(zip(row["ids"], (float(value) for value in row["similarities"]), strict=True))
-        exhausted = row["fetched"] < size
+        exhausted = row["fetched"] < size and row["fetched"] >= _visible_entity_embeddings(conn, model)
         beyond = row["farthest"] is not None and float(row["farthest"]) > max_distance
         if len(found) >= thresholds.semantic_limit or exhausted or beyond:
             return found

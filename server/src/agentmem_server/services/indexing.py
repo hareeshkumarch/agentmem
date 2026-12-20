@@ -18,7 +18,7 @@ logger = logging.getLogger("agentmem.indexing")
 
 def index_spec(runtime: Runtime, vectors: VectorTable = FACT_VECTORS) -> IndexSpec:
     model = runtime.embedder.model_id
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(system=True) as conn:
         dimensions = stored_dimensions(conn, model, vectors)
         conn.rollback()
     if dimensions is None:

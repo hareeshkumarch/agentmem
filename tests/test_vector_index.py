@@ -28,7 +28,7 @@ TOPICS = [
 
 
 def visible_for(runtime: Runtime, project: Project, scope: ScopeRef) -> list[uuid.UUID]:
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(project.id) as conn:
         return list(visible_scope_ids(conn, resolve_scope(conn, project, scope, create=True)))
 
 
@@ -64,7 +64,7 @@ def test_vector_query_matches_the_index_expression(runtime: Runtime, project: Pr
     vector = runtime.embedder.embed(["green tea"])[0]
     where, params = fact_store.time_clause(TimeFilter())
     visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(project.id) as conn:
         conn.execute("SET LOCAL enable_seqscan = off")
         conn.execute("SET LOCAL enable_sort = off")
         plan = conn.execute(
@@ -83,7 +83,7 @@ def test_indexed_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime
     settings = runtime.settings.retrieval
     for query in ["green tea", "chess on weekends", "Person 3 accordion", "blue car"]:
         vector = runtime.embedder.embed([query])[0]
-        with runtime.db.snapshot() as conn:
+        with runtime.db.snapshot(project.id) as conn:
             exact = _vector_ranked(
                 conn, visible, fact_store.fact_clause(TimeFilter()), runtime.embedder.model_id, vector, 20
             )
@@ -113,7 +113,7 @@ def test_indexed_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime
 
 
 def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime: Runtime):
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         crowded = ensure_project(conn, "crowded-" + uuid.uuid4().hex)
         small = ensure_project(conn, "small-" + uuid.uuid4().hex)
     for index in range(30):
@@ -125,7 +125,7 @@ def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime:
     dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
     assert dims is not None
     vector = runtime.embedder.embed(["green tea"])[0]
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(system=True) as conn:
         assert (
             _indexed_vector_ranked(
                 conn, visible, fact_store.fact_clause(TimeFilter()), runtime.embedder.model_id, vector, 3, dims, tight
@@ -149,7 +149,7 @@ def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime:
 
 def test_wrong_dimensions_skip_the_index(runtime: Runtime, project: Project):
     visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(project.id) as conn:
         result = _indexed_vector_ranked(
             conn,
             visible,

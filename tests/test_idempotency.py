@@ -114,7 +114,7 @@ def test_ingest_replay_does_not_call_the_model_again(
 
 def test_expired_keys_are_purged_and_can_be_reused(client: TestClient, api_key: str, runtime: Runtime):
     assert client.post("/v1/facts", json=FACT, headers=headers("k-old", api_key)).status_code == 200
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         conn.execute("UPDATE idempotency_keys SET created_at = now() - interval '48 hours' WHERE key = %s", ("k-old",))
     purge = client.post("/v1/maintenance/expire", headers={"Authorization": f"Bearer {api_key}"})
     assert purge.json()["purged_idempotency_keys"] == 1
@@ -126,7 +126,7 @@ def test_expired_keys_are_purged_and_can_be_reused(client: TestClient, api_key: 
 
 def test_stale_key_is_replaced_even_without_maintenance(client: TestClient, api_key: str, runtime: Runtime):
     assert client.post("/v1/facts", json=FACT, headers=headers("k-stale", api_key)).status_code == 200
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(system=True) as conn:
         conn.execute(
             "UPDATE idempotency_keys SET created_at = now() - interval '48 hours' WHERE key = %s", ("k-stale",)
         )

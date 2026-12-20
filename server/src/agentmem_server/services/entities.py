@@ -55,7 +55,7 @@ class EntityService:
         self._rt = runtime
 
     def candidates(self, project: Project, scope: ScopeRef, entity_id: UUID | None) -> list[EntityCandidate]:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
             params: list[Any] = [visible, visible]
             filter_sql = ""
@@ -87,7 +87,7 @@ class EntityService:
         if source_id == target_id:
             raise ValidationFailedError("an entity cannot be merged into itself")
         try:
-            with self._rt.db.transaction() as conn:
+            with self._rt.db.transaction(project.id) as conn:
                 visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
                 source = get_entity(conn, source_id, visible)
                 target = get_entity(conn, target_id, visible)
@@ -168,7 +168,7 @@ class EntityService:
 
     def split(self, project: Project, merge_operation_id: UUID, ctx: WriteContext) -> SplitResult:
         try:
-            with self._rt.db.transaction() as conn:
+            with self._rt.db.transaction(project.id) as conn:
                 merge = conn.execute(
                     "SELECT * FROM operations WHERE id = %s AND project_id = %s AND kind = %s FOR UPDATE",
                     (merge_operation_id, project.id, OperationKind.ENTITY_MERGE.value),

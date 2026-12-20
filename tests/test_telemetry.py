@@ -113,7 +113,7 @@ def test_database_spans_carry_statements_but_not_parameters(
         db = Database(settings)
         db.open()
         try:
-            with db.snapshot() as conn:
+            with db.snapshot(project.id) as conn:
                 row = conn.execute("SELECT name FROM projects WHERE id = %s", (project.id,)).fetchone()
             assert row is not None and row["name"] == project.name
         finally:

@@ -51,7 +51,7 @@ def get_project(services: ServicesDep, authorization: Annotated[str | None, Head
     if scheme.casefold() != "bearer" or not token.strip():
         raise AuthenticationError("use 'Authorization: Bearer <api key>'")
     limits = services.runtime.settings.rate_limit
-    with services.runtime.db.connection() as conn:
+    with services.runtime.db.connection(system=True) as conn:
         project = project_for_key(conn, token.strip())
         wait = (
             take(conn, project.id, Bucket(per_second=limits.requests_per_minute / 60, burst=limits.burst))

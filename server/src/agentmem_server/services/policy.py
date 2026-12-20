@@ -14,19 +14,19 @@ class PolicyService:
         self._rt = runtime
 
     def current(self, project: Project) -> PolicyView:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             view = current_policy(conn, project.id)
             conn.rollback()
         return view
 
     def versions(self, project: Project, limit: int) -> list[PolicyView]:
-        with self._rt.db.connection() as conn:
+        with self._rt.db.connection(project.id) as conn:
             views = policy_versions(conn, project.id, limit)
             conn.rollback()
         return views
 
     def save(self, project: Project, policy: AdmissionPolicy, ctx: WriteContext) -> PolicyView:
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             view = save_policy(conn, project.id, policy, ctx.actor)
             record_operation(
                 conn,

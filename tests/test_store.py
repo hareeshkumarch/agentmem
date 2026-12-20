@@ -165,7 +165,7 @@ def test_fact_from_other_scope_cannot_be_corrected(runtime, project):
 
 def test_database_rejects_overlapping_current_values(runtime, project):
     remember(runtime, project, "lives_in", "Pune")
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         row = conn.execute(
             "SELECT * FROM facts WHERE project_id = %s AND superseded_at IS NULL", (project.id,)
         ).fetchone()
@@ -196,7 +196,7 @@ def test_operations_log_names_the_rule(runtime, project):
     ctx = WriteContext(actor="test", run_id="run-1", step=3)
     remember(runtime, project, "lives_in", "Pune", ctx=ctx)
     remember(runtime, project, "lives_in", "Hyderabad", start=DEC2, ctx=ctx)
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         rules = [
             row["rule"]
             for row in conn.execute(

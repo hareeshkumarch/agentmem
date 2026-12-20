@@ -25,6 +25,7 @@ def ensure_project(conn: Connection, name: str) -> Project:
     if row is None:
         raise NotFoundError("project could not be created")
     project_id: UUID = row["id"]
+    use_project(conn, project_id)
     conn.execute(
         "INSERT INTO scopes (project_id, kind, parent_id, name) VALUES (%s, 'project', NULL, %s) "
         "ON CONFLICT DO NOTHING",
@@ -33,7 +34,12 @@ def ensure_project(conn: Connection, name: str) -> Project:
     return load_project(conn, project_id)
 
 
+def use_project(conn: Connection, project_id: UUID) -> None:
+    conn.execute("SELECT set_config('agentmem.project_id', %s, true)", (str(project_id),))
+
+
 def load_project(conn: Connection, project_id: UUID) -> Project:
+    use_project(conn, project_id)
     row = conn.execute(
         "SELECT p.id, p.name, s.id AS root_scope_id FROM projects p "
         "JOIN scopes s ON s.project_id = p.id AND s.kind = 'project' WHERE p.id = %s",

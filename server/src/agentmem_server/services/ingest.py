@@ -105,7 +105,7 @@ class IngestService:
         occurred_at = ensure_aware(data.occurred_at) if data.occurred_at else datetime.now(UTC)
         extractor = self._extractor() if data.extract else None
         content_vector = self._rt.embedder.embed([data.content])[0] if extractor is not None else None
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             duplicate = find_duplicate(conn, scope_id, episode_hash(data.kind, data.author, data.content))
             if duplicate is not None:
@@ -214,7 +214,7 @@ class IngestService:
                 texts.append(item.claim.object_entity)
         vectors = self._rt.embed_many(texts)
         changes: list[AppliedChange] = []
-        with self._rt.db.transaction() as conn:
+        with self._rt.db.transaction(project.id) as conn:
             scope_id = resolve_scope(conn, project, scope, create=True)
             visible = visible_scope_ids(conn, scope_id)
             episode = store_episode(

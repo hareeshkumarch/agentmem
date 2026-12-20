@@ -39,13 +39,13 @@ def runtime_with_readers(database_url: str, readers: int) -> Runtime:
 
 def test_every_task_sees_the_snapshot_of_the_calling_transaction(runtime: Runtime):
     assert runtime.db.parallel_reads
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(system=True) as conn:
         before = count_projects(conn)
-        with runtime.db.transaction() as other:
+        with runtime.db.transaction(system=True) as other:
             ensure_project(other, "late-" + uuid.uuid4().hex)
         seen = runtime.db.run_in_snapshot(conn, {name: count_projects for name in ["a", "b", "c", "d"]})
     assert seen == {"a": before, "b": before, "c": before, "d": before}
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(system=True) as conn:
         assert count_projects(conn) == before + 1
 
 
@@ -53,7 +53,7 @@ def test_task_threads_are_not_the_calling_thread(runtime: Runtime):
     def thread_name(conn: Connection) -> str:
         return threading.current_thread().name
 
-    with runtime.db.snapshot() as conn:
+    with runtime.db.snapshot(system=True) as conn:
         names = runtime.db.run_in_snapshot(conn, {"first": thread_name, "second": thread_name})
     assert names["first"] == threading.current_thread().name
     assert names["second"].startswith("agentmem-reader")
@@ -70,7 +70,7 @@ def test_a_failing_task_raises_after_the_others_finish(runtime: Runtime):
     def broken(conn: Connection) -> int:
         raise ValueError("channel failed")
 
-    with pytest.raises(ValueError, match="channel failed"), runtime.db.snapshot() as conn:
+    with pytest.raises(ValueError, match="channel failed"), runtime.db.snapshot(system=True) as conn:
         runtime.db.run_in_snapshot(conn, {"broken": broken, "slow": slow})
     assert finished == ["slow"]
 

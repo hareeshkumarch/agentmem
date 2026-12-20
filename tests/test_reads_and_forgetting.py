@@ -110,7 +110,7 @@ def test_ttl_expiry(runtime, project):
         start=datetime.now(UTC) - timedelta(days=5),
     )
     remember(runtime, project, "working_on", value="fresh launch", cardinality=None)
-    with runtime.db.transaction() as conn:
+    with runtime.db.transaction(project.id) as conn:
         conn.execute(
             "UPDATE facts SET last_confirmed_at = now() - interval '3 days' "
             "WHERE project_id = %s AND object_value #>> '{}' = 'old launch'",
@@ -136,7 +136,7 @@ def test_erase_fact_removes_everything_and_verifies(runtime, project):
     assert report.verified, report
     assert report.deleted["facts"] == 1 and report.deleted["episodes"] == 1
     assert current(runtime, project, "home_address", TimeFilter(include_history=True)) == []
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         leftovers = conn.execute(
             "SELECT (SELECT count(*) FROM reads WHERE project_id = %(p)s AND query ILIKE '%%baker%%') AS reads, "
             "(SELECT count(*) FROM episodes e JOIN scopes s ON s.id = e.scope_id "
@@ -192,7 +192,7 @@ def test_erase_text_redacts_shared_episode(runtime, project):
     )
     assert report.verified
     assert report.redacted["episodes"] == 1
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         row = conn.execute(
             "SELECT e.content FROM episodes e JOIN scopes s ON s.id = e.scope_id WHERE s.project_id = %s",
             (project.id,),
@@ -216,7 +216,7 @@ def test_erase_scope_removes_subtree_only(runtime, project):
     assert report.verified
     assert report.deleted["scopes"] == 1
     assert displays(current(runtime, project, "lives_in")) == ["Pune"]
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         count = conn.execute(
             "SELECT count(*) AS n FROM facts WHERE project_id = %s AND predicate = 'mood'", (project.id,)
         ).fetchone()
@@ -255,7 +255,7 @@ def test_verification_fails_when_copy_survives_in_subscope(runtime, project):
 
 
 def _episode_with(runtime, project, needle: str, scope_kind: str = "user"):
-    with runtime.db.connection() as conn:
+    with runtime.db.connection(project.id) as conn:
         row = conn.execute(
             "SELECT e.id FROM episodes e JOIN scopes s ON s.id = e.scope_id "
             "WHERE s.project_id = %s AND strpos(e.content, %s) > 0 AND s.kind = %s",

@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from agentmem_server.domain.enums import Cardinality, EpisodeKind, FactStatus
-from agentmem_server.domain.inputs import RetractionInput
+from agentmem_server.domain.inputs import CorrectionInput, ObjectInput, RetractionInput
 from agentmem_server.domain.models import TimeFilter
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
@@ -320,3 +320,42 @@ def test_many_valued_retraction_matches_the_timeline_without_that_claim(runtime,
         for probe in probes
     ]
     assert held == [many_at(remaining, probe) for probe in probes], (arrival, retracted)
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(drawn=claims_with_one_retraction(), order=st.randoms(use_true_random=False))
+def test_correcting_a_value_keeps_its_period_and_changes_only_the_value(runtime, drawn, order):
+    claims, pick = drawn
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    arrival = list(claims)
+    order.shuffle(arrival)
+    stored = {}
+    for day, value, ended in arrival:
+        result = remember(
+            runtime,
+            project,
+            "home",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.ONE,
+            negate=ended,
+        )
+        stored[(day, value, ended)] = result.changes[0].result_fact_id
+    target = claims[pick]
+    if target[2]:
+        return
+    WriteService(runtime).correct(
+        project, USER, stored[target], CorrectionInput(object=ObjectInput(value="omega")), WriteContext()
+    )
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "home", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+    expected = [["omega" if value == target[1] else value for value in modelled_at(claims, probe)] for probe in probes]
+    assert held == expected, (arrival, target)

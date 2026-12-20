@@ -93,6 +93,6 @@ def test_mentioned_entities_are_found_by_word_similarity(runtime: Runtime):
     remember(runtime, project, "note", value="seen", subject="Ivan Petrov")
     visible = visible_for(runtime, project)
     with runtime.db.snapshot(system=True) as conn:
-        found = entities_named_in(conn, visible, "what does lena novak like", 0.6)
+        found = entities_named_in(conn, visible, "what does lena novak like", 0.6, numbers_must_match=False)
         names = conn.execute("SELECT name FROM entities WHERE id = ANY(%s)", (found,)).fetchall()
     assert [row["name"] for row in names] == ["Lena Novak"]

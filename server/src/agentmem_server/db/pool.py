@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import contextvars
+import threading
+import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
@@ -36,12 +38,23 @@ def _configure(statement_timeout_ms: int, role: str) -> Any:
     return configure
 
 
-def _tenant(conn: Connection, project_id: UUID | None, system: bool) -> None:
-    conn.execute(
-        "SELECT set_config('agentmem.project_id', %s, false), set_config('agentmem.system', %s, false)",
-        (str(project_id) if project_id is not None else "", "on" if system else ""),
-    )
-    conn.commit()
+class _Tenants:
+    def __init__(self) -> None:
+        self._applied: weakref.WeakKeyDictionary[Connection, tuple[UUID | None, bool]] = weakref.WeakKeyDictionary()
+        self._lock = threading.Lock()
+
+    def apply(self, conn: Connection, project_id: UUID | None, system: bool) -> None:
+        wanted = (project_id, system)
+        with self._lock:
+            if self._applied.get(conn) == wanted:
+                return
+        conn.execute(
+            "SELECT set_config('agentmem.project_id', %s, false), set_config('agentmem.system', %s, false)",
+            (str(project_id) if project_id is not None else "", "on" if system else ""),
+        )
+        conn.commit()
+        with self._lock:
+            self._applied[conn] = wanted
 
 
 class Database:
@@ -68,6 +81,7 @@ class Database:
             else None
         )
         self._workers: ThreadPoolExecutor | None = None
+        self._tenants = _Tenants()
 
     def open(self) -> None:
         self._pool.open(wait=True)
@@ -90,20 +104,20 @@ class Database:
     @contextmanager
     def connection(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
         with self._pool.connection() as conn:
-            _tenant(conn, project_id, system)
+            self._tenants.apply(conn, project_id, system)
             yield conn
 
     @contextmanager
     def transaction(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
         with self._pool.connection() as conn:
-            _tenant(conn, project_id, system)
+            self._tenants.apply(conn, project_id, system)
             with conn.transaction():
                 yield conn
 
     @contextmanager
     def snapshot(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
         with self._pool.connection() as conn:
-            _tenant(conn, project_id, system)
+            self._tenants.apply(conn, project_id, system)
             with conn.transaction():
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
                 yield conn
@@ -112,7 +126,7 @@ class Database:
         if self._readers is None:
             raise RuntimeError("parallel reads are turned off")
         with self._readers.connection() as conn:
-            _tenant(conn, *tenant)
+            self._tenants.apply(conn, *tenant)
             with conn.transaction():
                 conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 conn.execute(sql.SQL("SET TRANSACTION SNAPSHOT {}").format(sql.Literal(snapshot_id)))

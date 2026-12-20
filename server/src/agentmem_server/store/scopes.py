@@ -58,15 +58,21 @@ def resolve_scope(conn: Connection, project: Project, ref: ScopeRef, *, create: 
         if rank <= last_rank:
             raise ValidationFailedError("scope segments must follow project, user, agent, session order")
         last_rank = rank
-        if create:
-            conn.execute(
-                "INSERT INTO scopes (project_id, kind, parent_id, name) VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING",
-                (project.id, kind.value, parent, name),
-            )
+        lookup = (project.id, parent, kind.value, name)
         row = conn.execute(
-            "SELECT id FROM scopes WHERE project_id = %s AND parent_id = %s AND kind = %s AND name = %s",
-            (project.id, parent, kind.value, name),
+            "SELECT id FROM scopes WHERE project_id = %s AND parent_id = %s AND kind = %s AND name = %s", lookup
         ).fetchone()
+        if row is None and create:
+            row = conn.execute(
+                "INSERT INTO scopes (project_id, parent_id, kind, name) VALUES (%s, %s, %s, %s) "
+                "ON CONFLICT DO NOTHING RETURNING id",
+                lookup,
+            ).fetchone()
+            if row is None:
+                row = conn.execute(
+                    "SELECT id FROM scopes WHERE project_id = %s AND parent_id = %s AND kind = %s AND name = %s",
+                    lookup,
+                ).fetchone()
         if row is None:
             raise NotFoundError(f"scope {kind.value}={name!r} does not exist yet")
         parent = row["id"]

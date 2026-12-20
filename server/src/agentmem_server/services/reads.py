@@ -107,6 +107,7 @@ class ReadService:
                 filters=request.filters,
                 settings=self._rt.settings.retrieval,
                 reference_time=time.as_of or time.known_at or datetime.now(UTC),
+                numbers_must_match=self._rt.entity_thresholds.numbers_must_match,
                 run=partial(self._rt.db.run_in_snapshot, conn),
             )
             read_id = record_read(
@@ -143,14 +144,16 @@ class ReadService:
                 filters=request.filters,
                 settings=retrieval,
                 reference_time=reference,
+                numbers_must_match=self._rt.entity_thresholds.numbers_must_match,
                 run=partial(self._rt.db.run_in_snapshot, conn),
             )
             facts = [hit.fact for hit in hits]
             previous = predecessors(conn, facts, time)
+            sources = fact_store.sources_for(conn, [fact.id for fact in facts])
             lines = {
                 fact.id: fact_line(
                     fact,
-                    fact_store.fact_sources(conn, fact.id),
+                    sources.get(fact.id, []),
                     previous.get(fact.id),
                     reference,
                     retrieval.change_note_window_days,

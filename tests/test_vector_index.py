@@ -142,6 +142,7 @@ def test_search_falls_back_to_exact_when_other_projects_crowd_the_index(runtime:
             vector=vector,
             settings=tight,
             reference_time=datetime.now(UTC),
+            numbers_must_match=True,
             index_dimensions=dims,
         )
     assert sorted(hit.fact.object.display for hit in hits) == ["black coffee", "mint lemonade", "orange juice"]

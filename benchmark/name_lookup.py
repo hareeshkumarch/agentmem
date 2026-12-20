@@ -62,7 +62,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             scanned: dict[str, set[UUID]] = {}
 
             def index_lookup(text: str) -> set[UUID]:
-                indexed[text] = set(entities_named_in(conn, visible, text, threshold))
+                indexed[text] = set(entities_named_in(conn, visible, text, threshold, numbers_must_match=False))
                 return indexed[text]
 
             def scan_lookup(text: str) -> set[UUID]:

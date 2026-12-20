@@ -337,17 +337,24 @@ def query_facts(
 
 
 def fact_sources(conn: Connection, fact_id: UUID) -> list[SourceView]:
+    return sources_for(conn, [fact_id]).get(fact_id, [])
+
+
+def sources_for(conn: Connection, fact_ids: Sequence[UUID]) -> dict[UUID, list[SourceView]]:
+    if not fact_ids:
+        return {}
     rows = conn.execute(
         "SELECT fs.*, e.kind, e.author, e.run_id, e.step, e.occurred_at, e.content, e.redacted_at "
-        "FROM fact_sources fs JOIN episodes e ON e.id = fs.episode_id WHERE fs.fact_id = %s ORDER BY fs.created_at",
-        (fact_id,),
+        "FROM fact_sources fs JOIN episodes e ON e.id = fs.episode_id WHERE fs.fact_id = ANY(%s) "
+        "ORDER BY fs.fact_id, fs.created_at",
+        (list(fact_ids),),
     ).fetchall()
-    views: list[SourceView] = []
+    views: dict[UUID, list[SourceView]] = {}
     for row in rows:
         excerpt: str | None = None
         if row["span_start"] is not None:
             excerpt = row["content"][row["span_start"] : row["span_end"]]
-        views.append(
+        views.setdefault(row["fact_id"], []).append(
             SourceView(
                 episode_id=row["episode_id"],
                 kind=row["kind"],

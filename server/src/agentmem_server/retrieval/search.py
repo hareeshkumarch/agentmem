@@ -116,8 +116,8 @@ def _text_ranked(
     tsquery = " | ".join(f"'{term}'" for term in terms)
     rows = conn.execute(
         "SELECT f.id FROM facts f, to_tsquery('simple', %s) q "
-        f"WHERE f.scope_id = ANY(%s) AND {where} AND to_tsvector('simple', f.statement) @@ q "
-        "ORDER BY ts_rank_cd(to_tsvector('simple', f.statement), q) DESC, f.id LIMIT %s",
+        f"WHERE f.scope_id = ANY(%s) AND {where} AND f.search_vector @@ q "
+        "ORDER BY ts_rank(f.search_vector, q) DESC, f.id LIMIT %s",
         [tsquery, list(visible), *params, limit],
     ).fetchall()
     return [row["id"] for row in rows]
@@ -179,6 +179,7 @@ def search_facts(
     vector: Sequence[float] | None,
     settings: RetrievalSettings,
     reference_time: datetime,
+    numbers_must_match: bool,
     index_dimensions: int | None = None,
     filters: FactFilter | None = None,
     distinct: bool = True,
@@ -199,7 +200,9 @@ def search_facts(
         return found
 
     def entity_channel(channel: Connection) -> list[UUID]:
-        named = entities_named_in(channel, visible, query, settings.entity_match_threshold)
+        named = entities_named_in(
+            channel, visible, query, settings.entity_match_threshold, numbers_must_match=numbers_must_match
+        )
         return _entity_ranked(channel, visible, clause, named, query, pool)
 
     channels: dict[str, Callable[[Connection], list[UUID]]] = {
@@ -247,18 +250,29 @@ def _distinct(hits: Sequence[SearchHit]) -> list[SearchHit]:
 
 
 def predecessors(conn: Connection, facts: Sequence[FactView], time: TimeFilter) -> dict[UUID, dict[str, Any]]:
-    found: dict[UUID, dict[str, Any]] = {}
-    for fact in facts:
-        if fact.valid_from is None or fact.cardinality.value != "one":
-            continue
-        where, params = fact_store.time_clause(TimeFilter(known_at=time.known_at, include_history=True))
-        row = conn.execute(
-            "SELECT f.object_value, f.value_type, o.name AS object_name, f.valid_to FROM facts f "
-            "LEFT JOIN entities o ON o.id = f.object_entity_id "
-            f"WHERE f.scope_id = %s AND f.subject_id = %s AND f.predicate = %s AND f.valid_to = %s "
-            f"AND f.status = 'asserted' AND {where} LIMIT 1",
-            [fact.scope_id, fact.subject.id, fact.predicate, fact.valid_from, *params],
-        ).fetchone()
-        if row is not None:
-            found[fact.id] = row
-    return found
+    wanted = [fact for fact in facts if fact.valid_from is not None and fact.cardinality.value == "one"]
+    if not wanted:
+        return {}
+    where, params = fact_store.time_clause(TimeFilter(known_at=time.known_at, include_history=True))
+    rows = conn.execute(
+        "SELECT w.fact_id, p.object_value, p.value_type, p.object_name, p.valid_to "
+        "FROM unnest(%s::uuid[], %s::uuid[], %s::uuid[], %s::text[], %s::timestamptz[])"
+        " AS w (fact_id, scope_id, subject_id, predicate, valid_from) "
+        "CROSS JOIN LATERAL ("
+        " SELECT f.object_value, f.value_type, o.name AS object_name, f.valid_to FROM facts f"
+        " LEFT JOIN entities o ON o.id = f.object_entity_id"
+        " WHERE f.scope_id = w.scope_id AND f.subject_id = w.subject_id AND f.predicate = w.predicate"
+        f" AND f.valid_to = w.valid_from AND f.status = 'asserted' AND {where} ORDER BY f.id LIMIT 1) p",
+        [
+            [fact.id for fact in wanted],
+            [fact.scope_id for fact in wanted],
+            [fact.subject.id for fact in wanted],
+            [fact.predicate for fact in wanted],
+            [fact.valid_from for fact in wanted],
+            *params,
+        ],
+    ).fetchall()
+    return {
+        row["fact_id"]: {key: row[key] for key in ("object_value", "value_type", "object_name", "valid_to")}
+        for row in rows
+    }

@@ -190,12 +190,16 @@ def _candidates(
     thresholds: EntityThresholds,
 ) -> list[_Candidate]:
     semantic = _semantic(conn, visible, model, vector, thresholds)
-    conn.execute(sql.SQL("SET LOCAL pg_trgm.similarity_threshold = {}").format(sql.Literal(thresholds.review_trigram)))
     rows = conn.execute(
-        "WITH lexical AS ("
-        " SELECT a.entity_id, max(similarity(a.alias_norm, %(alias)s)) AS trigram FROM entity_aliases a"
-        " WHERE a.scope_id = ANY(%(visible)s) AND a.alias_norm %% %(alias)s"
-        " GROUP BY a.entity_id"
+        "WITH wanted AS (SELECT show_trgm(%(alias)s) AS grams),"
+        " shared AS MATERIALIZED ("
+        " SELECT t.entity_id, t.alias_norm FROM entity_alias_trigrams t, wanted w"
+        " WHERE t.trigram = ANY(w.grams) AND t.scope_id = ANY(%(visible)s)"
+        " GROUP BY t.entity_id, t.alias_norm, t.trigrams, w.grams"
+        " HAVING count(*)::real / (t.trigrams + cardinality(w.grams) - count(*))::real >= %(trigram)s"
+        "), lexical AS ("
+        " SELECT s.entity_id, max(similarity(s.alias_norm, %(alias)s)) AS trigram FROM shared s"
+        " WHERE similarity(s.alias_norm, %(alias)s) >= %(trigram)s GROUP BY s.entity_id"
         "), semantic AS ("
         " SELECT s.entity_id, s.embedding FROM unnest(%(ids)s::uuid[], %(scores)s::float8[]) AS s(entity_id, embedding)"
         ") SELECT e.id, e.name, e.type, coalesce(l.trigram, 0) AS trigram, coalesce(s.embedding, 0) AS embedding,"
@@ -205,6 +209,7 @@ def _candidates(
         {
             "alias": alias_norm,
             "visible": list(visible),
+            "trigram": thresholds.review_trigram,
             "ids": [entity_id for entity_id, _ in semantic],
             "scores": [score for _, score in semantic],
         },
@@ -335,7 +340,9 @@ def list_entities(
     ]
 
 
-def entities_named_in(conn: Connection, visible: Sequence[UUID], text: str, threshold: float) -> list[UUID]:
+def entities_named_in(
+    conn: Connection, visible: Sequence[UUID], text: str, threshold: float, *, numbers_must_match: bool
+) -> list[UUID]:
     normalized = normalize_text(text)
     if not normalized:
         return []
@@ -345,9 +352,13 @@ def entities_named_in(conn: Connection, visible: Sequence[UUID], text: str, thre
         " WHERE t.trigram = ANY(show_trgm(%(text)s)) AND t.scope_id = ANY(%(visible)s)"
         " GROUP BY t.entity_id, t.alias_norm, t.trigrams"
         " HAVING count(*)::real / t.trigrams::real >= %(threshold)s)"
-        " SELECT DISTINCT s.entity_id FROM shared s"
+        " SELECT s.entity_id, s.alias_norm FROM shared s"
         " WHERE word_similarity(s.alias_norm, %(text)s) >= %(threshold)s"
         " AND (SELECT e.merged_into IS NULL FROM entities e WHERE e.id = s.entity_id)",
         {"text": normalized, "visible": list(visible), "threshold": threshold},
     ).fetchall()
-    return [row["entity_id"] for row in rows]
+    mentioned = set(number_tokens(normalized))
+    named = [
+        row["entity_id"] for row in rows if not numbers_must_match or set(number_tokens(row["alias_norm"])) <= mentioned
+    ]
+    return list(dict.fromkeys(named))

@@ -46,7 +46,7 @@ class ResolutionSettings(BaseSettings):
     entity_trigram_threshold: float = 0.6
     entity_embedding_threshold: float = 0.88
     entity_match_margin: float = 0.1
-    entity_review_trigram_threshold: float = 0.4
+    entity_review_trigram_threshold: float = Field(default=0.4, gt=0.0, le=1.0)
     entity_review_embedding_threshold: float = 0.75
     entity_numbers_must_match: bool = True
     entity_semantic_candidates: int = Field(default=50, ge=1, le=1000)

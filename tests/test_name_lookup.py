@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import random
 import uuid
+from dataclasses import replace
 
 import pytest
 from agentmem_server.config import RetrievalSettings
@@ -10,7 +11,7 @@ from agentmem_server.domain.values import normalize_text
 from agentmem_server.services.entities import EntityService
 from agentmem_server.services.erase import EraseRequest, EraseService
 from agentmem_server.services.runtime import Runtime
-from agentmem_server.store.entities import entities_named_in
+from agentmem_server.store.entities import _candidates, entities_named_in
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, ensure_project, resolve_scope, visible_scope_ids
 from hypothesis import HealthCheck, given, settings
@@ -92,7 +93,7 @@ def test_name_lookup_matches_a_full_word_similarity_scan(
     project, visible = named
     text = " ".join(words)
     with runtime.db.snapshot(project.id) as conn:
-        found = set(entities_named_in(conn, visible, text, threshold))
+        found = set(entities_named_in(conn, visible, text, threshold, numbers_must_match=False))
     assert found == reference(runtime, project, visible, text, threshold)
 
 
@@ -100,7 +101,7 @@ def test_name_lookup_uses_the_trigram_postings(runtime: Runtime, named: tuple[Pr
     project, visible = named
     assert postings_match_aliases(runtime, project)
     with runtime.db.snapshot(project.id) as conn:
-        assert set(entities_named_in(conn, visible, "where does lena novak live", 0.6))
+        assert set(entities_named_in(conn, visible, "where does lena novak live", 0.6, numbers_must_match=False))
 
 
 def test_postings_follow_merges_splits_and_erasure(runtime: Runtime) -> None:
@@ -114,19 +115,26 @@ def test_postings_follow_merges_splits_and_erasure(runtime: Runtime) -> None:
     assert postings_match_aliases(runtime, project)
     visible = visible_for(runtime, project)
     with runtime.db.snapshot(project.id) as conn:
-        assert entities_named_in(conn, visible, "what about priyanka", 0.6) == [pair.candidate.id]
+        assert entities_named_in(conn, visible, "what about priyanka", 0.6, numbers_must_match=False) == [
+            pair.candidate.id
+        ]
 
     service.split(project, merged.operation_id, WriteContext())
     assert postings_match_aliases(runtime, project)
     with runtime.db.snapshot(project.id) as conn:
-        assert set(entities_named_in(conn, visible, "what about priyanka", 0.6)) == {pair.entity.id, pair.candidate.id}
+        assert set(entities_named_in(conn, visible, "what about priyanka", 0.6, numbers_must_match=False)) == {
+            pair.entity.id,
+            pair.candidate.id,
+        }
 
     EraseService(runtime).erase(
         project, USER, EraseRequest(target=EraseTargetKind.ENTITY, entity_id=pair.entity.id), WriteContext()
     )
     assert postings_match_aliases(runtime, project)
     with runtime.db.snapshot(project.id) as conn:
-        assert entities_named_in(conn, visible, "what about priyanka", 0.6) == [pair.candidate.id]
+        assert entities_named_in(conn, visible, "what about priyanka", 0.6, numbers_must_match=False) == [
+            pair.candidate.id
+        ]
 
 
 def test_name_lookup_stays_inside_the_project(runtime: Runtime, named: tuple[Project, list[uuid.UUID]]) -> None:
@@ -135,10 +143,56 @@ def test_name_lookup_stays_inside_the_project(runtime: Runtime, named: tuple[Pro
         other = ensure_project(conn, "names-" + uuid.uuid4().hex)
     with runtime.db.snapshot(other.id) as conn:
         assert conn.execute("SELECT count(*) AS n FROM entity_alias_trigrams").fetchone() == {"n": 0}
-        assert entities_named_in(conn, visible, "lena novak", 0.3) == []
+        assert entities_named_in(conn, visible, "lena novak", 0.3, numbers_must_match=False) == []
 
 
 def test_threshold_must_be_positive() -> None:
     with pytest.raises(ValueError) as error:
         RetrievalSettings(entity_match_threshold=0.0)
     assert "greater than 0" in str(error.value)
+
+
+def test_names_with_numbers_need_the_same_numbers_in_the_query(runtime: Runtime) -> None:
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "names-" + uuid.uuid4().hex)
+    remember(runtime, project, "capacity", value=40, subject="Room 101")
+    remember(runtime, project, "capacity", value=12, subject="Room 102")
+    remember(runtime, project, "capacity", value=90, subject="Main Hall")
+    visible = visible_for(runtime, project)
+    with runtime.db.snapshot(project.id) as conn:
+        strict = entities_named_in(conn, visible, "is room 101 free", 0.6, numbers_must_match=True)
+        loose = entities_named_in(conn, visible, "is room 101 free", 0.6, numbers_must_match=False)
+        hall = entities_named_in(conn, visible, "main hall for 101 people", 0.6, numbers_must_match=True)
+    assert len(strict) == 1
+    assert len(loose) == 2
+    assert len(hall) == 1
+
+
+@settings(max_examples=120, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(
+    words=st.lists(st.sampled_from([*WORDS, "lenna", "novk", "hyd", "blu"]), min_size=1, max_size=3),
+    threshold=st.sampled_from([0.2, 0.3, 0.4, 0.6, 0.9, 1.0]),
+)
+def test_resolution_candidates_match_a_full_similarity_scan(
+    runtime: Runtime, named: tuple[Project, list[uuid.UUID]], words: list[str], threshold: float
+) -> None:
+    project, visible = named
+    alias = normalize_text(" ".join(words))
+    thresholds = replace(
+        runtime.entity_thresholds, review_trigram=threshold, review_embedding=2.0, numbers_must_match=False
+    )
+    vector = runtime.embedder.embed([alias])[0]
+    with runtime.db.snapshot(project.id) as conn:
+        found = {
+            (candidate.row["id"], round(candidate.trigram, 6))
+            for candidate in _candidates(conn, visible, alias, runtime.embedder.model_id, vector, thresholds)
+            if candidate.trigram > 0
+        }
+        rows = conn.execute(
+            "SELECT a.entity_id, max(similarity(a.alias_norm, %(alias)s)) AS trigram FROM entity_aliases a"
+            " JOIN entities e ON e.id = a.entity_id"
+            " WHERE a.scope_id = ANY(%(visible)s) AND e.merged_into IS NULL"
+            " AND similarity(a.alias_norm, %(alias)s) >= %(threshold)s GROUP BY a.entity_id",
+            {"alias": alias, "visible": visible, "threshold": threshold},
+        ).fetchall()
+    assert found == {(row["entity_id"], round(float(row["trigram"]), 6)) for row in rows}

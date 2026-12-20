@@ -4,10 +4,12 @@ import uuid
 
 import psycopg
 import pytest
+from agentmem_server.db.pool import Database
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.scopes import Project, ensure_project
 
+from .conftest import make_settings
 from .helpers import remember
 
 OPEN_TABLES = {"projects", "api_keys", "schema_migrations"}
@@ -111,3 +113,34 @@ def test_services_still_work_for_a_scoped_project(runtime: Runtime):
     first, _ = two_projects(runtime)
     result = remember(runtime, first, "works_at", "Contoso", scope=ScopeRef(user="hareesh"))
     assert [fact.object.display for fact in result.facts] == ["Contoso"]
+
+
+def test_one_pooled_connection_switches_projects_correctly(database_url: str):
+    settings = make_settings(database_url, pool_min_size=1, pool_max_size=1, reader_pool_max_size=0)
+    db = Database(settings)
+    db.open()
+    try:
+        with db.transaction(system=True) as conn:
+            first = ensure_project(conn, "rls-one-a-" + uuid.uuid4().hex)
+            second = ensure_project(conn, "rls-one-b-" + uuid.uuid4().hex)
+        seen: list[tuple[str | None, str]] = []
+        pids: set[int] = set()
+        for viewer, system in [(first, False), (second, False), (None, True), (first, False), (None, False)]:
+            with db.snapshot(viewer.id if viewer else None, system=system) as conn:
+                row = conn.execute(
+                    "SELECT current_setting('agentmem.project_id', true) AS project,"
+                    " current_setting('agentmem.system', true) AS system, pg_backend_pid() AS pid"
+                ).fetchone()
+                assert row is not None
+                seen.append((row["project"] or None, row["system"] or ""))
+                pids.add(row["pid"])
+        assert seen == [
+            (str(first.id), ""),
+            (str(second.id), ""),
+            (None, "on"),
+            (str(first.id), ""),
+            (None, ""),
+        ]
+        assert len(pids) == 1
+    finally:
+        db.close()

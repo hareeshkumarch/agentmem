@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -309,16 +310,22 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
     )
 
 
-def _stands_against(fact: ExistingFact, candidate: Candidate) -> bool:
-    if candidate.inferred and not fact.inferred:
+def _stands_against(fact: ExistingFact, trust: int, inferred: bool) -> bool:
+    if inferred and not fact.inferred:
         return True
-    if fact.inferred and not candidate.inferred:
+    if fact.inferred and not inferred:
         return False
-    return fact.trust >= candidate.trust
+    return fact.trust >= trust
 
 
 def _until_stronger(
     candidate: Candidate, asserted: Sequence[ExistingFact], instant: datetime
+) -> tuple[datetime | None, EndReason | None, tuple[Contest, ...]]:
+    return _until_standing(candidate.trust, candidate.inferred, asserted, instant)
+
+
+def _until_standing(
+    trust: int, inferred: bool, asserted: Sequence[ExistingFact], instant: datetime
 ) -> tuple[datetime | None, EndReason | None, tuple[Contest, ...]]:
     later = sorted(
         (fact for fact in asserted if fact.valid_from is not None and fact.valid_from > instant),
@@ -326,7 +333,7 @@ def _until_stronger(
     )
     demoted: list[Contest] = []
     for fact in later:
-        if _stands_against(fact, candidate):
+        if _stands_against(fact, trust, inferred):
             return fact.valid_from, EndReason.SUPERSEDED, tuple(demoted)
         demoted.append(Contest(fact.id, fact.valid_to, fact.end_reason))
     return None, None, tuple(demoted)
@@ -444,26 +451,94 @@ def _resolve_explicit_correction(
 
 def _reopened_by_retraction(
     target: ExistingFact, cardinality: Cardinality, kept: Sequence[ExistingFact]
-) -> tuple[Reopen, ...]:
+) -> tuple[Action, ...]:
     if target.valid_from is None:
-        return ()
-    if target.status is FactStatus.ENDED:
-        reasons = {EndReason.NEGATED}
-    elif target.status is FactStatus.ASSERTED and cardinality is Cardinality.ONE:
-        reasons = {EndReason.SUPERSEDED, EndReason.RESTATED}
-    else:
         return ()
     others = [fact for fact in kept if fact.id != target.id]
     asserted = [fact for fact in others if fact.status is FactStatus.ASSERTED]
     endings = [fact for fact in others if fact.status is FactStatus.ENDED]
-    rivals = asserted if cardinality is Cardinality.ONE else []
-    return tuple(
-        _reopen(fact, rivals, endings)
-        for fact in asserted
-        if fact.valid_to == target.valid_from
-        and fact.end_reason in reasons
-        and (target.status is not FactStatus.ENDED or fact.object_key == target.object_key)
+    if target.status is FactStatus.ENDED:
+        rivals = asserted if cardinality is Cardinality.ONE else []
+        return tuple(
+            _reopen(fact, rivals, endings)
+            for fact in asserted
+            if fact.valid_to == target.valid_from
+            and fact.end_reason is EndReason.NEGATED
+            and fact.object_key == target.object_key
+        )
+    if target.status is not FactStatus.ASSERTED or cardinality is not Cardinality.ONE:
+        return ()
+    return _refill(target, asserted, [fact for fact in others if fact.status is FactStatus.CONTESTED], endings)
+
+
+def _refill(
+    target: ExistingFact,
+    asserted: Sequence[ExistingFact],
+    contested: Sequence[ExistingFact],
+    endings: Sequence[ExistingFact],
+) -> tuple[Action, ...]:
+    start = target.valid_from
+    if start is None:
+        return ()
+    before = next(
+        (
+            fact
+            for fact in asserted
+            if fact.valid_to == start and fact.end_reason in {EndReason.SUPERSEDED, EndReason.RESTATED}
+        ),
+        None,
     )
+    held = sorted(
+        (
+            fact
+            for fact in contested
+            if fact.valid_from is not None
+            and fact.valid_from >= start
+            and (target.valid_to is None or fact.valid_from < target.valid_to)
+        ),
+        key=lambda fact: (fact.valid_from, -fact.trust, str(fact.id)),
+    )
+    chain: list[ExistingFact] = [before] if before is not None else []
+    for fact in held:
+        if not chain or _takes_over(fact, chain[-1]):
+            chain.append(fact)
+    if not chain:
+        return ()
+    actions: list[Action] = []
+    for current, following in itertools.pairwise(chain):
+        actions.append(Reopen(current.id, following.valid_from, EndReason.SUPERSEDED))
+    last = chain[-1]
+    taken = {fact.id for fact in chain}
+    rivals = [fact for fact in asserted if fact.id not in taken]
+    end, reason, demoted = _until_standing(last.trust, last.inferred, rivals, last.valid_from or start)
+    stops = [
+        ending.valid_from
+        for ending in endings
+        if ending.object_key == last.object_key
+        and ending.valid_from is not None
+        and ending.valid_from > (last.valid_from or start)
+        and (end is None or ending.valid_from < end)
+    ]
+    if stops:
+        end, reason = min(stops), EndReason.NEGATED
+        demoted = tuple(contest for contest in demoted if _starts_before(contest, asserted, end))
+    actions.append(Reopen(last.id, end, reason))
+    return (*demoted, *actions)
+
+
+def _starts_before(contest: Contest, asserted: Sequence[ExistingFact], end: datetime) -> bool:
+    fact = next(fact for fact in asserted if fact.id == contest.fact_id)
+    return fact.valid_from is not None and fact.valid_from < end
+
+
+def _takes_over(fact: ExistingFact, holder: ExistingFact) -> bool:
+    if holder.inferred and not fact.inferred:
+        return True
+    if fact.inferred and not holder.inferred:
+        return False
+    if fact.valid_from == holder.valid_from:
+        return fact.trust > holder.trust
+    return fact.trust >= holder.trust
 
 
 def _reopen(fact: ExistingFact, rivals: Sequence[ExistingFact], endings: Sequence[ExistingFact]) -> Reopen:

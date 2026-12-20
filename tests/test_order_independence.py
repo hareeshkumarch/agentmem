@@ -214,3 +214,37 @@ def test_trust_gives_the_same_history_in_any_arrival_order(runtime, claims, orde
         for probe in probes
     ]
     assert held == [trusted_at(runtime, claims, probe) for probe in probes], arrival
+
+
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(claims=claims_with_trust, order=st.randoms(use_true_random=False), pick=st.integers(min_value=0, max_value=10))
+def test_retracting_under_mixed_trust_matches_the_timeline_without_that_claim(runtime, claims, order, pick):
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    arrival = list(claims)
+    order.shuffle(arrival)
+    stored = {}
+    for day, value, kind in arrival:
+        result = remember(
+            runtime,
+            project,
+            "home",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.ONE,
+            source_kind=kind,
+        )
+        stored[(day, value, kind)] = result.changes[0].result_fact_id
+    retracted = claims[pick % len(claims)]
+    WriteService(runtime).retract(project, USER, stored[retracted], RetractionInput(), WriteContext())
+    remaining = [claim for claim in claims if claim != retracted]
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "home", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+    assert held == [trusted_at(runtime, remaining, probe) for probe in probes], (arrival, retracted)

@@ -195,6 +195,24 @@ def late_trusted(rng: random.Random, subject: str) -> Scenario:
     }
 
 
+def retracted_statement(rng: random.Random, subject: str) -> Scenario:
+    stated, guessed = rng.sample(COMPANIES, 2)
+    return {
+        "events": [
+            {"op": "remember", "key": "stated", "fact": fact(subject, "works_at", stated, "one", valid_from=day(0))},
+            {
+                "op": "remember",
+                "fact": fact(subject, "works_at", guessed, "one", valid_from=day(30), source_kind="agent_message"),
+            },
+            {"op": "retract", "target": "stated", "retraction": {"reason": "said by mistake"}},
+        ],
+        "questions": [
+            question(subject, "works_at", f"where does {subject} work", [guessed]),
+            question(subject, "works_at", f"where did {subject} work", [], as_of=day(15)),
+        ],
+    }
+
+
 KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "moves": moves,
     "late_news": late_news,
@@ -207,6 +225,7 @@ KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "early_ending": early_ending,
     "mistaken_move": mistaken_move,
     "late_trusted": late_trusted,
+    "retracted_statement": retracted_statement,
 }
 
 

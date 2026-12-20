@@ -295,6 +295,19 @@ def test_a_reopened_value_stops_at_the_next_value_or_its_own_ending() -> None:
     assert decision.actions == (Retract(target.id), Reopen(earlier.id, NOW, EndReason.NEGATED))
 
 
+def test_retracting_a_trusted_value_lets_the_values_it_held_back_take_over() -> None:
+    stated = fact("pune", start=T0, trust=3)
+    first = fact("hyd", start=T1, trust=1, status=FactStatus.CONTESTED)
+    second = fact("chennai", start=T2, trust=2, status=FactStatus.CONTESTED)
+    weaker = fact("delhi", start=NOW, trust=1, status=FactStatus.CONTESTED)
+    decision = resolve(cand(None, target_fact_id=stated.id), Cardinality.ONE, [stated, first, second, weaker])
+    assert decision.actions == (
+        Retract(stated.id),
+        Reopen(first.id, T2, EndReason.SUPERSEDED),
+        Reopen(second.id, None, None),
+    )
+
+
 def test_retracting_an_ending_reopens_only_the_value_it_ended() -> None:
     ended = replaced("pune", start=T0, end=T1, reason=EndReason.NEGATED)
     other = replaced("hyd", start=None, end=T1, reason=EndReason.SUPERSEDED)

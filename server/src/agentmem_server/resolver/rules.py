@@ -202,9 +202,24 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
                     Insert(FactStatus.ASSERTED, instant, covering.valid_to, from_observed_time=from_observed),
                 ),
             )
-        return _hold(candidate, contested, instant, covering.valid_to, from_observed)
+        return _hold(
+            candidate,
+            contested,
+            instant,
+            covering.valid_to,
+            from_observed,
+            "another source of equal or higher trust gives a different value from the same start time, "
+            "so this one is kept as contested",
+        )
     if not candidate.outranks(covering):
-        return _hold(candidate, contested, instant, covering.valid_to, from_observed)
+        return _hold(
+            candidate,
+            contested,
+            instant,
+            covering.valid_to,
+            from_observed,
+            "a less trusted source disagrees with the current value, so it is kept as contested",
+        )
     rule = "supersede" if covering.valid_to is None else "backfill"
     explanation = (
         "single-valued predicate: the new value replaces the current one from its start time"
@@ -227,13 +242,14 @@ def _hold(
     instant: datetime,
     valid_to: datetime | None,
     from_observed: bool,
+    explanation: str,
 ) -> Decision:
     already = _matching_row(contested, candidate.object_key, instant)
     if already is not None:
         return _reinforce(already, candidate, "reinforce_contested", "the same contested value was seen again")
     return Decision(
         rule="hold",
-        explanation="a less trusted source disagrees with the current value, so it is kept as contested",
+        explanation=explanation,
         actions=(Insert(FactStatus.CONTESTED, instant, valid_to, from_observed_time=from_observed),),
     )
 

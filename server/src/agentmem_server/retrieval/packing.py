@@ -54,7 +54,7 @@ def fact_line(
     if kinds:
         details.append("source: " + ", ".join(kinds))
     if fact.display_status is DisplayStatus.CONTESTED:
-        details.append("contested by a less trusted source")
+        details.append("disputed: memory holds a different value for this")
     detail = "; ".join(details)
     note = _change_note(previous, fact, reference, window_days)
     suffix = f" ({detail}{note})" if detail or note else ""

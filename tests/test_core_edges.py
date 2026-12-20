@@ -131,3 +131,44 @@ def test_parallel_writers_leave_one_current_value(runtime, project):
     assert displays(asserted) == ["Surat"]
     history = current(runtime, project, "lives_in", TimeFilter(include_history=True))
     assert sorted(fact.object.display for fact in history if fact.status.value == "asserted") == sorted(cities)
+
+
+def test_parallel_identical_writes_make_one_fact(runtime, project):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(lambda _: remember(runtime, project, "works_at", "Acme", subject="Ravi Kumar"), range(6)))
+    facts = current(runtime, project, "works_at")
+    assert len(facts) == 1
+    assert facts[0].object.display == "Acme"
+    subjects = {fact.subject.id for fact in current(runtime, project, "works_at", TimeFilter(include_history=True))}
+    assert len(subjects) == 1
+
+
+def test_parallel_new_names_resolve_to_one_entity(runtime, project):
+    from concurrent.futures import ThreadPoolExecutor
+
+    predicates = ["likes_tea", "likes_coffee", "likes_chess", "likes_go"]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda name: remember(runtime, project, name, value=True, subject="Meera Iyer"), predicates))
+    subjects = {fact.subject.id for name in predicates for fact in current(runtime, project, name)}
+    assert len(subjects) == 1
+
+
+def test_context_marks_the_disputed_value_not_the_held_one(runtime, project):
+    from agentmem_server.services.reads import ContextRequest
+
+    now = db_now(runtime)
+    remember(runtime, project, "lives_in", "Goa", start=now - timedelta(days=1))
+    clash = remember(runtime, project, "lives_in", "Pune", start=now - timedelta(days=1))
+    assert "equal or higher trust" in clash.changes[0].explanation
+    text = (
+        ReadService(runtime)
+        .context(project, USER, ContextRequest(query="where does Hareesh live", token_budget=500), WriteContext())
+        .text
+    )
+    lines = {line.split(" (")[0]: line for line in text.splitlines() if line.startswith("- ")}
+    pune = next(line for key, line in lines.items() if "Pune" in key)
+    goa = next(line for key, line in lines.items() if "Goa" in key)
+    assert "disputed" in pune
+    assert "disputed" not in goa

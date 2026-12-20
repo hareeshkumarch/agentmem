@@ -284,6 +284,43 @@ def get_fact(conn: Connection, fact_id: UUID, visible: Sequence[UUID]) -> FactVi
     return fact_from_row(row)
 
 
+@dataclass(frozen=True)
+class RankFields:
+    id: UUID
+    confidence: float
+    last_confirmed_at: datetime
+    sameness: tuple[Any, ...]
+
+
+def rank_fields(conn: Connection, fact_ids: Sequence[UUID]) -> dict[UUID, RankFields]:
+    if not fact_ids:
+        return {}
+    rows = conn.execute(
+        "SELECT f.id, f.confidence, f.last_confirmed_at, f.subject_id, f.predicate, f.value_type, f.object_value,"
+        " o.name AS object_name, f.valid_from, f.valid_to, f.status FROM facts f"
+        " LEFT JOIN entities o ON o.id = f.object_entity_id WHERE f.id = ANY(%s)",
+        (list(fact_ids),),
+    ).fetchall()
+    fields: dict[UUID, RankFields] = {}
+    for row in rows:
+        value_type = ValueType(row["value_type"])
+        shown = row["object_name"] if value_type is ValueType.ENTITY else display_value(value_type, row["object_value"])
+        fields[row["id"]] = RankFields(
+            id=row["id"],
+            confidence=float(row["confidence"]),
+            last_confirmed_at=row["last_confirmed_at"],
+            sameness=(
+                row["subject_id"],
+                row["predicate"],
+                shown,
+                row["valid_from"],
+                row["valid_to"],
+                FactStatus(row["status"]),
+            ),
+        )
+    return fields
+
+
 def get_facts(conn: Connection, fact_ids: Sequence[UUID]) -> list[FactView]:
     if not fact_ids:
         return []

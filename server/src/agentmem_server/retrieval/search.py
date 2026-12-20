@@ -259,35 +259,41 @@ def search_facts(
     traced = {name: _traced_channel(name, task) for name, task in channels.items()}
     ranked = run(traced) if run is not None else {name: task(conn) for name, task in traced.items()}
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
-    views = {view.id: view for view in fact_store.get_facts(conn, list(fused))}
-    hits: list[SearchHit] = []
+    fields = fact_store.rank_fields(conn, list(fused))
+    scored: list[tuple[float, UUID]] = []
     for fact_id, candidate in fused.items():
-        view = views.get(fact_id)
-        if view is None:
+        found = fields.get(fact_id)
+        if found is None:
             continue
         nudged = (
             candidate.rrf
-            + settings.confidence_weight * view.confidence
+            + settings.confidence_weight * found.confidence
             + settings.recency_weight
-            * recency_factor(view.last_confirmed_at, reference_time, settings.recency_half_life_days)
+            * recency_factor(found.last_confirmed_at, reference_time, settings.recency_half_life_days)
         )
-        hits.append(SearchHit(fact=view, score=nudged, matched_by=candidate.matched_by))
-    hits.sort(key=lambda hit: (-hit.score, str(hit.fact.id)))
-    if distinct:
-        hits = _distinct(hits)
-    return hits[:k]
+        scored.append((nudged, fact_id))
+    scored.sort(key=lambda pair: (-pair[0], str(pair[1])))
+    chosen = _distinct(scored, fields) if distinct else scored
+    top = chosen[:k]
+    views = {view.id: view for view in fact_store.get_facts(conn, [fact_id for _, fact_id in top])}
+    return [
+        SearchHit(fact=views[fact_id], score=score, matched_by=fused[fact_id].matched_by)
+        for score, fact_id in top
+        if fact_id in views
+    ]
 
 
-def _distinct(hits: Sequence[SearchHit]) -> list[SearchHit]:
+def _distinct(
+    scored: Sequence[tuple[float, UUID]], fields: Mapping[UUID, fact_store.RankFields]
+) -> list[tuple[float, UUID]]:
     seen: set[tuple[Any, ...]] = set()
-    kept: list[SearchHit] = []
-    for hit in hits:
-        fact = hit.fact
-        key = (fact.subject.id, fact.predicate, fact.object.display, fact.valid_from, fact.valid_to, fact.status)
+    kept: list[tuple[float, UUID]] = []
+    for pair in scored:
+        key = fields[pair[1]].sameness
         if key in seen:
             continue
         seen.add(key)
-        kept.append(hit)
+        kept.append(pair)
     return kept
 
 

@@ -133,6 +133,19 @@ Recall is unchanged (precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793,
 
 Files: `latency-100k-pgvector-0.8.1-half.json`, `latency-100k-pgvector-0.8.1-full-repeat.json`, `latency-100k-pgvector-0.8.1-half-repeat.json`, `recall-100k-pgvector-0.8.1-half.json`.
 
+### Ranking before loading facts (Dec 20)
+
+Same database, half-precision indexes. A search used to load every fused candidate in full (about 100 facts with subject and object names) before ranking, then kept the top 10. It now reads only the columns that ranking and de-duplication use, ranks, and loads full facts for the results it returns. On 60 questions, search hits, scores and the whole context response were identical before and after (checked with exact vector scans and the recency weight off, so nothing moves between runs).
+
+| | Before | After (two runs) |
+|---|---|---|
+| Search p50 / p95 (ms) | 25.4 / 35.1, 24.1 / 32.2 | 22.0 / 38.5, 20.9 / 28.1 |
+| Context p50 / p95 (ms) | 27.8 / 39.1, 27.6 / 39.3 | 25.6 / 33.5, 23.6 / 30.6 |
+
+Recall is unchanged and the drift suite scores 1,700 of 1,700. Files: `latency-100k-light-ranking-1.json`, `latency-100k-light-ranking-2.json`.
+
+A combined `(scope_id, search_vector)` GIN index for the full-text channel was also tried and gave no gain (6 to 9 ms either way, same results), so it was not added.
+
 ### Recall (`recall.py`)
 
 ```bash

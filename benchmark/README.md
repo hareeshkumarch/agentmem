@@ -96,7 +96,26 @@ What changed:
 - Resolving a new entity name used to join every entity in the project; it now starts from the candidate ids and reads alias trigram postings for the similarity check, with an exact `similarity()` recheck. At 100k facts this went from about 31 ms to about 10 ms, which is where most of the write p95 drop comes from.
 - Search applies the resolver's rule that numbers in a name must appear in the query (`AGENTMEM_RESOLUTION_ENTITY_NUMBERS_MUST_MATCH`), so "Lena Byrne 10319" no longer pulls in facts about "Lena Byrne 1319".
 
-On the fresh after database the vector step is now the slowest channel (about 16 ms, often two HNSW rounds), followed by text (14 ms) and entity lookup (13 ms).
+On the fresh after database the vector step is now the slowest channel (about 16 ms, often two HNSW rounds), followed by text (14 ms) and entity lookup (13 ms). The next section replaces the rounds with one iterative index scan on pgvector 0.8.
+
+### pgvector 0.8 and iterative index scans at 100k facts (Dec 20)
+
+One database seeded with 100,000 facts (103,759 rows, 12,984 in the searched scope), measured first on pgvector 0.6.0, then upgraded in place to 0.8.1 with `ALTER EXTENSION vector UPDATE`. Same machine as above. The vector step alone was timed over 200 query vectors; search and context were timed with `latency.py --reuse`.
+
+| | pgvector 0.6.0, over-fetch rounds | 0.8.1, over-fetch rounds | 0.8.1, iterative scan |
+|---|---|---|---|
+| Vector step p50 / p95 (ms) | 25 / 49 | 85 / 104 | 15 / 25 |
+| Index rounds per search | 2.4 | 2.5 | 1 |
+| Search p50 / p95 (ms) | 35 / 57 | 42 / 139 | 28 / 76 (24 / 32 in a repeat) |
+| Context p50 / p95 (ms) | 41 / 99 | 42 / 136 | 30 / 42 |
+
+Files: `latency-100k-pgvector-0.6.0-rounds.json`, `latency-100k-pgvector-0.8.1-rounds.json`, `latency-100k-pgvector-0.8.1-iterative.json`, `recall-100k-pgvector-0.8.1-iterative.json`.
+
+- On 0.8.1 the planner prices an HNSW scan by its search window, so once the over-fetch reaches about 800 rows it chooses an exact scan and sort instead. The old code therefore got slower after the upgrade, and CI already runs 0.8.
+- When the extension is 0.8 or later, the vector channel now runs one query that joins the facts filter into the index scan, with `hnsw.iterative_scan = relaxed_order`, so the index keeps walking until 50 rows pass the filter. A short result (too few matching facts, or `AGENTMEM_RETRIEVAL_HNSW_MAX_SCAN_TUPLES` reached) falls back to the exact scan. On older versions the over-fetch rounds are unchanged.
+- The search window for iterative scans (`AGENTMEM_RETRIEVAL_HNSW_ITERATIVE_EF_SEARCH`, 800) was chosen by measurement. Counting the share of the vector step's 50 results that lie within the exact top 50's distance: 0.86 at 100, 0.88 at 400, 0.89 at 600, 0.91 at 800. The over-fetch rounds forced onto the index, as 0.6 runs them, score 0.89. At 1,000 the planner picks an exact scan again (1.0, 31 ms).
+- The losses are on questions that name a person ("where does Person 1234 live"). The hashing embedder puts names that differ only in their digits very close together, and an HNSW graph walks such clusters poorly. Those questions are answered by the entity channel, which is why end-to-end recall is the same: precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793, first hit right 0.9612, with iterative scans on or off. A real embedding model would need its own measurement.
+- The drift suite scores 1,500 of 1,500 on 0.8.1.
 
 ### Recall (`recall.py`)
 

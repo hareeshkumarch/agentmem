@@ -158,6 +158,7 @@ class IngestService:
             reference_time=datetime.now(UTC),
             numbers_must_match=self._rt.entity_thresholds.numbers_must_match,
             index_dimensions=self._rt.vector_indexes.dimensions_for(self._rt.embedder.model_id),
+            iterative_scan=self._rt.vector_indexes.iterative_scan,
         )
         return [
             RelatedFact(

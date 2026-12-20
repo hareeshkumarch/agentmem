@@ -11,6 +11,7 @@ from agentmem_server.store.vector_index import (
     VectorTable,
     ensure_index,
     stored_dimensions,
+    supports_iterative_scan,
 )
 
 logger = logging.getLogger("agentmem.indexing")
@@ -38,6 +39,7 @@ def build_vector_index(runtime: Runtime) -> list[IndexSpec]:
         return []
     runtime.vector_indexes.mark_building()
     built: list[IndexSpec] = []
+    iterative = False
     try:
         specs = [index_spec(runtime, vectors) for vectors in VECTOR_TABLES]
         conn = connect(runtime.settings.database_url, vectors=False)
@@ -47,11 +49,12 @@ def build_vector_index(runtime: Runtime) -> list[IndexSpec]:
                 created = ensure_index(conn, spec)
                 built.append(spec)
                 logger.info("vector index %s %s", spec.name, "built" if created else "already present")
+            iterative = runtime.settings.retrieval.hnsw_iterative_scan != "off" and supports_iterative_scan(conn)
         finally:
             conn.close()
     except Exception as exc:
         runtime.vector_indexes.mark_failed(f"{type(exc).__name__}: {exc}")
         logger.exception("vector index build failed; vector search uses exact scans until it succeeds")
         raise
-    runtime.vector_indexes.mark_ready(built)
+    runtime.vector_indexes.mark_ready(built, iterative_scan=iterative)
     return built

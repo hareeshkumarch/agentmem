@@ -75,6 +75,46 @@ def nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
     ).format(dims=sql.Literal(dimensions), model=sql.Literal(model), where=sql.SQL(where))
 
 
+def iterative_nearest_sql(model: str, dimensions: int, where: str) -> sql.Composed:
+    return sql.SQL(
+        "WITH nearest AS MATERIALIZED ("
+        " SELECT fe.fact_id, fe.embedding::vector({dims}) <=> %s::vector({dims}) AS distance"
+        " FROM fact_embeddings fe JOIN facts f ON f.id = fe.fact_id"
+        " WHERE fe.model = {model} AND f.scope_id = ANY(%s) AND {where}"
+        " ORDER BY fe.embedding::vector({dims}) <=> %s::vector({dims}) LIMIT %s"
+        ") SELECT fact_id FROM nearest ORDER BY distance, fact_id"
+    ).format(dims=sql.Literal(dimensions), model=sql.Literal(model), where=sql.SQL(where))
+
+
+def _iterative_vector_ranked(
+    conn: Connection,
+    visible: Sequence[UUID],
+    clause: fact_store.Clause,
+    model: str,
+    vector: Sequence[float],
+    limit: int,
+    dimensions: int,
+    settings: RetrievalSettings,
+) -> list[UUID] | None:
+    if len(vector) != dimensions:
+        return None
+    conn.execute(
+        "SELECT set_config('hnsw.iterative_scan', %s, true), set_config('hnsw.ef_search', %s, true),"
+        " set_config('hnsw.max_scan_tuples', %s, true)",
+        (
+            settings.hnsw_iterative_scan,
+            str(settings.hnsw_iterative_ef_search),
+            str(settings.hnsw_max_scan_tuples),
+        ),
+    )
+    rows = conn.execute(
+        iterative_nearest_sql(model, dimensions, clause.where),
+        [vector_param(vector), list(visible), *clause.params, vector_param(vector), limit],
+    ).fetchall()
+    ids: list[UUID] = [row["fact_id"] for row in rows]
+    return ids if len(ids) >= limit else None
+
+
 def _indexed_vector_ranked(
     conn: Connection,
     visible: Sequence[UUID],
@@ -181,6 +221,7 @@ def search_facts(
     reference_time: datetime,
     numbers_must_match: bool,
     index_dimensions: int | None = None,
+    iterative_scan: bool = False,
     filters: FactFilter | None = None,
     distinct: bool = True,
     run: Callable[[Mapping[str, Callable[[Connection], list[UUID]]]], dict[str, list[UUID]]] | None = None,
@@ -194,7 +235,8 @@ def search_facts(
             return []
         found: list[UUID] | None = None
         if index_dimensions is not None and estimated_rows(channel, FACT_VECTORS) >= settings.vector_index_min_rows:
-            found = _indexed_vector_ranked(channel, visible, clause, model, vector, pool, index_dimensions, settings)
+            ranked = _iterative_vector_ranked if iterative_scan else _indexed_vector_ranked
+            found = ranked(channel, visible, clause, model, vector, pool, index_dimensions, settings)
         if found is None:
             found = _vector_ranked(channel, visible, clause, model, vector, pool)
         return found

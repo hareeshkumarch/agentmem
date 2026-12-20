@@ -87,6 +87,9 @@ class RetrievalSettings(BaseSettings):
     vector_index_min_rows: int = Field(default=20_000, ge=0)
     vector_overfetch_growth: int = Field(default=2, ge=2, le=10)
     hnsw_max_ef_search: int = Field(default=1000, ge=10, le=1000)
+    hnsw_iterative_scan: Literal["relaxed_order", "strict_order", "off"] = "relaxed_order"
+    hnsw_iterative_ef_search: int = Field(default=800, ge=1, le=1000)
+    hnsw_max_scan_tuples: int = Field(default=20_000, ge=1)
 
 
 class JobSettings(BaseSettings):

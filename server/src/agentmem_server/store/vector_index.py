@@ -38,10 +38,14 @@ class IndexSpec:
         return f"{self.vectors.table}_hnsw_" + hashlib.sha256(self.model.encode()).hexdigest()[:16]
 
 
+ITERATIVE_SCAN_SINCE = (0, 8, 0)
+
+
 @dataclass
 class VectorIndexes:
     status: str = "off"
     error: str | None = None
+    iterative_scan: bool = False
     _ready: dict[tuple[str, str], int] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
@@ -54,10 +58,11 @@ class VectorIndexes:
             self.status = "building"
             self.error = None
 
-    def mark_ready(self, specs: Sequence[IndexSpec]) -> None:
+    def mark_ready(self, specs: Sequence[IndexSpec], *, iterative_scan: bool = False) -> None:
         with self._lock:
             for spec in specs:
                 self._ready[(spec.vectors.table, spec.model)] = spec.dimensions
+            self.iterative_scan = iterative_scan
             self.status = "ready"
 
     def mark_failed(self, error: str) -> None:
@@ -74,6 +79,21 @@ def stored_dimensions(conn: Connection, model: str, vectors: VectorTable = FACT_
         (model,),
     ).fetchone()
     return int(row["dims"]) if row is not None else None
+
+
+def extension_version(conn: Connection) -> tuple[int, ...] | None:
+    row = conn.execute("SELECT extversion FROM pg_extension WHERE extname = 'vector'").fetchone()
+    if row is None:
+        return None
+    parts = str(row["extversion"]).split(".")
+    if not all(part.isdigit() for part in parts):
+        return None
+    return tuple(int(part) for part in parts)
+
+
+def supports_iterative_scan(conn: Connection) -> bool:
+    version = extension_version(conn)
+    return version is not None and version >= ITERATIVE_SCAN_SINCE
 
 
 def estimated_rows(conn: Connection, vectors: VectorTable) -> float:

@@ -3,15 +3,22 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+import pytest
 from agentmem_server.config import RetrievalSettings
 from agentmem_server.db.pool import connect, vector_param
 from agentmem_server.domain.models import ScopeRef, TimeFilter
-from agentmem_server.retrieval.search import _indexed_vector_ranked, _vector_ranked, nearest_sql, search_facts
+from agentmem_server.retrieval.search import (
+    _indexed_vector_ranked,
+    _iterative_vector_ranked,
+    _vector_ranked,
+    nearest_sql,
+    search_facts,
+)
 from agentmem_server.services.indexing import build_vector_index, index_spec
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.scopes import Project, ensure_project, resolve_scope, visible_scope_ids
-from agentmem_server.store.vector_index import ensure_index, index_state
+from agentmem_server.store.vector_index import ensure_index, index_state, supports_iterative_scan
 
 from .helpers import remember
 
@@ -193,3 +200,81 @@ def test_index_can_be_turned_off(runtime: Runtime):
     assert build_vector_index(off) == []
     assert off.vector_indexes.status == "off"
     assert off.vector_indexes.dimensions_for(off.embedder.model_id) is None
+
+
+def test_iterative_scan_is_used_when_the_extension_supports_it(runtime: Runtime):
+    conn = connect(runtime.settings.database_url, vectors=False)
+    try:
+        supported = supports_iterative_scan(conn)
+    finally:
+        conn.close()
+    assert runtime.vector_indexes.iterative_scan is supported
+
+
+def test_iterative_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime, project: Project):
+    if not runtime.vector_indexes.iterative_scan:
+        pytest.skip("pgvector before 0.8 has no iterative index scans")
+    seed(runtime, project, 6)
+    visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
+    dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
+    assert dims is not None
+    for query in ["green tea", "chess on weekends", "Person 3 accordion", "blue car"]:
+        vector = runtime.embedder.embed([query])[0]
+        clause = fact_store.fact_clause(TimeFilter())
+        with runtime.db.snapshot(project.id) as conn:
+            exact = _vector_ranked(conn, visible, clause, runtime.embedder.model_id, vector, 20)
+            iterative = _iterative_vector_ranked(
+                conn, visible, clause, runtime.embedder.model_id, vector, 20, dims, runtime.settings.retrieval
+            )
+            distances = {
+                row["fact_id"]: row["distance"]
+                for row in conn.execute(
+                    "SELECT fact_id, embedding <=> %s::vector AS distance FROM fact_embeddings "
+                    "WHERE fact_id = ANY(%s) AND model = %s",
+                    (vector_param(vector), list({*exact, *(iterative or [])}), runtime.embedder.model_id),
+                ).fetchall()
+            }
+        assert iterative is not None
+        assert len(iterative) == len(exact) == 20
+        assert [distances[fact_id] for fact_id in iterative] == sorted(distances[fact_id] for fact_id in iterative)
+        boundary = max(distances[fact_id] for fact_id in exact)
+        assert len([fact_id for fact_id in iterative if distances[fact_id] <= boundary + 1e-6]) >= 18
+
+
+def test_iterative_search_falls_back_to_exact_when_too_few_facts_match(runtime: Runtime):
+    if not runtime.vector_indexes.iterative_scan:
+        pytest.skip("pgvector before 0.8 has no iterative index scans")
+    with runtime.db.transaction(system=True) as conn:
+        crowded = ensure_project(conn, "crowded-" + uuid.uuid4().hex)
+        small = ensure_project(conn, "small-" + uuid.uuid4().hex)
+    for index in range(30):
+        remember(runtime, crowded, "drink", value=f"green tea number {index}", subject="Tea Lover", cardinality="many")
+    for drink in ["black coffee", "orange juice", "mint lemonade"]:
+        remember(runtime, small, "drink", value=drink, subject="Someone", cardinality="many")
+    visible = visible_for(runtime, small, ScopeRef(user="hareesh"))
+    capped = RetrievalSettings(token_counter="utf8-bytes", candidate_pool=5, hnsw_max_scan_tuples=10)
+    dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
+    assert dims is not None
+    vector = runtime.embedder.embed(["green tea"])[0]
+    with runtime.db.snapshot(system=True) as conn:
+        assert (
+            _iterative_vector_ranked(
+                conn, visible, fact_store.fact_clause(TimeFilter()), runtime.embedder.model_id, vector, 5, dims, capped
+            )
+            is None
+        )
+        hits = search_facts(
+            conn,
+            visible=visible,
+            query="green tea",
+            time=TimeFilter(),
+            k=5,
+            model=runtime.embedder.model_id,
+            vector=vector,
+            settings=capped,
+            reference_time=datetime.now(UTC),
+            numbers_must_match=True,
+            index_dimensions=dims,
+            iterative_scan=True,
+        )
+    assert sorted(hit.fact.object.display for hit in hits) == ["black coffee", "mint lemonade", "orange juice"]

@@ -22,7 +22,7 @@ from agentmem_server.db.pool import Database, connect
 from agentmem_server.domain.inputs import FactInput, ObjectInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
 from agentmem_server.embeddings.factory import build_embedder
-from agentmem_server.retrieval.search import nearest_sql
+from agentmem_server.retrieval.search import iterative_nearest_sql, nearest_sql
 from agentmem_server.retrieval.tokens import build_counter
 from agentmem_server.services.indexing import build_vector_index
 from agentmem_server.services.reads import ContextRequest, ReadService, SearchRequest
@@ -128,12 +128,17 @@ def plan_uses_index(runtime: Runtime, project: Project, scope: ScopeRef, query: 
         return False
     vector = runtime.embedder.embed([query])[0]
     where, params = fact_store.time_clause(TimeFilter())
+    settings = runtime.settings.retrieval
     with runtime.db.snapshot(project.id) as conn:
         visible = list(visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False)))
-        plan = conn.execute(
-            b"EXPLAIN " + nearest_sql(runtime.embedder.model_id, dims, where).as_bytes(conn),
-            [list(vector), list(vector), 200, visible, *params, 50],
-        ).fetchall()
+        if runtime.vector_indexes.iterative_scan:
+            conn.execute("SELECT set_config('hnsw.iterative_scan', %s, true)", (settings.hnsw_iterative_scan,))
+            statement = iterative_nearest_sql(runtime.embedder.model_id, dims, where)
+            args = [list(vector), visible, *params, list(vector), 50]
+        else:
+            statement = nearest_sql(runtime.embedder.model_id, dims, where)
+            args = [list(vector), list(vector), 200, visible, *params, 50]
+        plan = conn.execute(b"EXPLAIN " + statement.as_bytes(conn), args).fetchall()
     return any("Index Scan using fact_embeddings_hnsw" in str(next(iter(row.values()))) for row in plan)
 
 
@@ -253,6 +258,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "reader_pool": args.reader_pool,
             "fuzzy_statements": args.fuzzy_statements,
             "vector_query_uses_index": plan_uses_index(runtime, project, scope, texts[0]),
+            "iterative_index_scan": runtime.vector_indexes.iterative_scan,
             "reused_database": args.reuse is not None,
             "extra_writes": args.extra_writes if args.reuse is not None else 0,
             "seed_seconds": round(seed_seconds, 1) if seed_seconds is not None else None,

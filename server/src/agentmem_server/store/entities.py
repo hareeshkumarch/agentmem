@@ -202,10 +202,12 @@ def _candidates(
         " WHERE similarity(s.alias_norm, %(alias)s) >= %(trigram)s GROUP BY s.entity_id"
         "), semantic AS ("
         " SELECT s.entity_id, s.embedding FROM unnest(%(ids)s::uuid[], %(scores)s::float8[]) AS s(entity_id, embedding)"
+        "), found AS (SELECT entity_id FROM lexical UNION SELECT entity_id FROM semantic"
         ") SELECT e.id, e.name, e.type, coalesce(l.trigram, 0) AS trigram, coalesce(s.embedding, 0) AS embedding,"
         " (SELECT array_agg(x.alias_norm) FROM entity_aliases x WHERE x.entity_id = e.id) AS aliases"
-        " FROM entities e LEFT JOIN lexical l ON l.entity_id = e.id LEFT JOIN semantic s ON s.entity_id = e.id"
-        " WHERE (l.entity_id IS NOT NULL OR s.entity_id IS NOT NULL) AND e.merged_into IS NULL",
+        " FROM found JOIN entities e ON e.id = found.entity_id"
+        " LEFT JOIN lexical l ON l.entity_id = e.id LEFT JOIN semantic s ON s.entity_id = e.id"
+        " WHERE e.merged_into IS NULL",
         {
             "alias": alias_norm,
             "visible": list(visible),

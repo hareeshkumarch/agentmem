@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from typing import Any
 
@@ -41,12 +42,38 @@ class Database:
             configure=_configure(settings.statement_timeout_ms),
             open=False,
         )
+        self._reader_size = settings.reader_pool_max_size
+        self._readers: ConnectionPool[Connection] | None = (
+            ConnectionPool(
+                settings.database_url,
+                min_size=0,
+                max_size=self._reader_size,
+                kwargs={"row_factory": dict_row, "autocommit": False},
+                configure=_configure(settings.statement_timeout_ms),
+                open=False,
+            )
+            if self._reader_size > 0
+            else None
+        )
+        self._workers: ThreadPoolExecutor | None = None
 
     def open(self) -> None:
         self._pool.open(wait=True)
+        if self._readers is not None:
+            self._readers.open(wait=True)
+            self._workers = ThreadPoolExecutor(max_workers=self._reader_size, thread_name_prefix="agentmem-reader")
 
     def close(self) -> None:
+        if self._workers is not None:
+            self._workers.shutdown(wait=True)
+            self._workers = None
+        if self._readers is not None:
+            self._readers.close()
         self._pool.close()
+
+    @property
+    def parallel_reads(self) -> bool:
+        return self._workers is not None
 
     @contextmanager
     def connection(self) -> Iterator[Connection]:
@@ -63,6 +90,29 @@ class Database:
         with self._pool.connection() as conn, conn.transaction():
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
             yield conn
+
+    def _in_snapshot[T](self, snapshot_id: str, task: Callable[[Connection], T]) -> T:
+        if self._readers is None:
+            raise RuntimeError("parallel reads are turned off")
+        with self._readers.connection() as conn, conn.transaction():
+            conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            conn.execute(sql.SQL("SET TRANSACTION SNAPSHOT {}").format(sql.Literal(snapshot_id)))
+            return task(conn)
+
+    def run_in_snapshot[T](self, conn: Connection, tasks: Mapping[str, Callable[[Connection], T]]) -> dict[str, T]:
+        names = list(tasks)
+        if self._workers is None or len(names) < 2:
+            return {name: tasks[name](conn) for name in names}
+        snapshot_id = str(fetch_one(conn, "SELECT pg_export_snapshot() AS id")["id"])
+        pending: dict[str, Future[T]] = {
+            name: self._workers.submit(self._in_snapshot, snapshot_id, tasks[name]) for name in names[1:]
+        }
+        try:
+            first = tasks[names[0]](conn)
+        finally:
+            wait(pending.values())
+        results = {names[0]: first, **{name: future.result() for name, future in pending.items()}}
+        return {name: results[name] for name in names}
 
 
 def connect(database_url: str, *, vectors: bool = True) -> Connection:

@@ -95,6 +95,8 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_RESOLUTION_TRUST_LEVELS` | manual 4, user 3, tool/document 2, agent 1 | Trust decides conflicts, not recency |
 | `AGENTMEM_RETRIEVAL_VECTOR_INDEX` | `hnsw` | Builds an HNSW index per embedding model in the background at startup (or run `agentmem-server index`); `/health` reports its state. Searches over-fetch from the index and fall back to an exact scan when filters leave too few results. `none` keeps exact scans only |
 | `AGENTMEM_JOBS_WORKERS` | `1` | Job workers inside the API process; `0` leaves jobs to `agentmem-server worker` processes. `AGENTMEM_JOBS_MAX_ATTEMPTS`, `..._BACKOFF_SECONDS` and `..._LEASE_SECONDS` tune retries |
+| `AGENTMEM_READER_POOL_MAX_SIZE` | `8` | Extra read connections used to run a search's vector, full-text and entity channels at the same time on one shared snapshot; `0` runs them one after another |
+| `AGENTMEM_RETRIEVAL_FUZZY_STATEMENTS` | `false` | Adds whole-statement trigram matching as a fourth search channel. It helps with typos outside names but cost about 90 ms per search at 100k facts |
 | `AGENTMEM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `0` (off) | Per-project token bucket kept in Postgres, so it holds across API processes; `AGENTMEM_RATE_LIMIT_BURST` (default 60) sets the bucket size. Refused requests get 429 with `Retry-After`, which the SDK waits for (capped by `RetryPolicy.max_wait_seconds`) |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
 
@@ -113,10 +115,11 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 ## Honest limits
 
 - Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
-- Sizing target is one Postgres with about 100,000 facts per project. On a 4-CPU machine at 100k facts, writes took 31 ms and searches 257 ms at the median (see benchmark/README.md). Search time at that size is mostly the fuzzy text channel. Writes run synchronously inside the request.
+- Sizing target is one Postgres with about 100,000 facts per project. On a 4-CPU machine at 100k facts, writes take about 25 to 31 ms and searches 60 ms at the median, 84 ms at p95 (see benchmark/README.md). Writes run synchronously inside the request.
 - Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
 - The change feed waits for the oldest running transaction in the whole Postgres cluster, so a long transaction anywhere on the server delays it.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.
 - The inspector has no sign-in of its own. It acts with one project's API key, so anyone who can reach it can read and change that project. Run it on a private network or behind your own auth.
-- Finding entities named in a search query compares the query with every alias in the visible scopes (about 190 ms at 34,000 aliases in the benchmark). Entity resolution on writes uses the trigram and HNSW indexes; this lookup does not yet.
+- Finding entities named in a search query compares the query with every alias in the visible scopes (about 41 ms at 100k facts, about 12,500 people). It now runs alongside the other channels, but it still grows with the number of aliases. Entity resolution on writes uses the trigram and HNSW indexes.
+- A search can hold three database connections at once (four with fuzzy statements on): its own plus readers from the reader pool, which is shared and capped. Size Postgres `max_connections` for the API pool plus the reader pool.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

@@ -1,0 +1,54 @@
+{
+  "recorded_at": "2026-12-20T04:31:00.038957+00:00",
+  "facts_written": 100000,
+  "fact_rows": 107272,
+  "rows_in_searched_scope": 26868,
+  "writers": 4,
+  "embedder": "hashing:char3-4-5:d512",
+  "vector_index": "hnsw",
+  "reader_pool": 0,
+  "fuzzy_statements": false,
+  "vector_query_uses_index": true,
+  "reused_database": true,
+  "extra_writes": 0,
+  "seed_seconds": null,
+  "write_throughput_per_s": null,
+  "remember": null,
+  "search": {
+    "count": 200,
+    "p50_ms": 110.72,
+    "p95_ms": 132.22,
+    "p99_ms": 139.64,
+    "mean_ms": 103.44
+  },
+  "context": {
+    "count": 200,
+    "p50_ms": 114.75,
+    "p95_ms": 134.91,
+    "p99_ms": 140.59,
+    "mean_ms": 106.86
+  },
+  "search_exact_vectors": {
+    "count": 200,
+    "p50_ms": 154.03,
+    "p95_ms": 180.92,
+    "p99_ms": 198.92,
+    "mean_ms": 150.09
+  },
+  "context_exact_vectors": {
+    "count": 200,
+    "p50_ms": 148.65,
+    "p95_ms": 163.7,
+    "p99_ms": 169.84,
+    "mean_ms": 141.08
+  },
+  "environment": {
+    "cpu_count": 4,
+    "memory_gib": 15.7,
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "pgvector": "0.6.0",
+    "postgres_on_same_host": true
+  }
+}

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -165,23 +165,36 @@ def search_facts(
     index_dimensions: int | None = None,
     filters: FactFilter | None = None,
     distinct: bool = True,
+    run: Callable[[Mapping[str, Callable[[Connection], list[UUID]]]], dict[str, list[UUID]]] | None = None,
 ) -> list[SearchHit]:
     pool = max(settings.candidate_pool, k)
     predicates = [predicate_name(name) for name in filters.predicates or []] if filters is not None else []
     clause = fact_store.fact_clause(time, filters, predicates=predicates)
-    entity_ids = entities_named_in(conn, visible, query, settings.entity_match_threshold)
-    vector_ids: list[UUID] | None = None
-    if vector is not None:
-        if index_dimensions is not None and estimated_rows(conn, FACT_VECTORS) >= settings.vector_index_min_rows:
-            vector_ids = _indexed_vector_ranked(conn, visible, clause, model, vector, pool, index_dimensions, settings)
-        if vector_ids is None:
-            vector_ids = _vector_ranked(conn, visible, clause, model, vector, pool)
-    ranked = {
-        "vector": vector_ids or [],
-        "text": _text_ranked(conn, visible, clause, query_terms(query), pool),
-        "fuzzy": _fuzzy_ranked(conn, visible, clause, query, settings.fuzzy_threshold, pool),
-        "entity": _entity_ranked(conn, visible, clause, entity_ids, query, pool),
+
+    def vector_channel(channel: Connection) -> list[UUID]:
+        if vector is None:
+            return []
+        found: list[UUID] | None = None
+        if index_dimensions is not None and estimated_rows(channel, FACT_VECTORS) >= settings.vector_index_min_rows:
+            found = _indexed_vector_ranked(channel, visible, clause, model, vector, pool, index_dimensions, settings)
+        if found is None:
+            found = _vector_ranked(channel, visible, clause, model, vector, pool)
+        return found
+
+    def entity_channel(channel: Connection) -> list[UUID]:
+        named = entities_named_in(channel, visible, query, settings.entity_match_threshold)
+        return _entity_ranked(channel, visible, clause, named, query, pool)
+
+    channels: dict[str, Callable[[Connection], list[UUID]]] = {
+        "vector": vector_channel,
+        "text": lambda channel: _text_ranked(channel, visible, clause, query_terms(query), pool),
+        "entity": entity_channel,
     }
+    if settings.fuzzy_statements:
+        channels["fuzzy"] = lambda channel: _fuzzy_ranked(
+            channel, visible, clause, query, settings.fuzzy_threshold, pool
+        )
+    ranked = run(channels) if run is not None else {name: task(conn) for name, task in channels.items()}
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     views = {view.id: view for view in fact_store.get_facts(conn, list(fused))}
     hits: list[SearchHit] = []

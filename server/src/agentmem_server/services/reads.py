@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from functools import partial
 from uuid import UUID
 
 from pydantic import Field
@@ -104,6 +105,7 @@ class ReadService:
                 filters=request.filters,
                 settings=self._rt.settings.retrieval,
                 reference_time=time.as_of or time.known_at or datetime.now(UTC),
+                run=partial(self._rt.db.run_in_snapshot, conn),
             )
             read_id = record_read(
                 conn,
@@ -138,6 +140,7 @@ class ReadService:
                 filters=request.filters,
                 settings=retrieval,
                 reference_time=reference,
+                run=partial(self._rt.db.run_in_snapshot, conn),
             )
             facts = [hit.fact for hit in hits]
             previous = predecessors(conn, facts, time)

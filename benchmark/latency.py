@@ -178,14 +178,18 @@ def environment(url: str) -> dict[str, object]:
 
 
 def run(args: argparse.Namespace) -> dict[str, object]:
-    url = create_database(args.admin_url)
+    url = args.reuse or create_database(args.admin_url)
     settings = Settings.model_validate(
         {
             "database_url": url,
             "pool_max_size": args.workers + 4,
             "embedding": EmbeddingSettings(provider=args.embedder),
+            "reader_pool_max_size": args.reader_pool,
             "retrieval": RetrievalSettings(
-                token_counter="utf8-bytes", vector_index=args.vector_index, vector_index_min_rows=0
+                token_counter="utf8-bytes",
+                vector_index=args.vector_index,
+                vector_index_min_rows=0,
+                fuzzy_statements=args.fuzzy_statements,
             ),
         }
     )
@@ -204,9 +208,14 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         if args.vector_index != "none":
             build_vector_index(runtime)
         people = max(1, args.facts // 8)
-        started = time.perf_counter()
-        writes = seed(runtime, project, args.facts, people, args.workers, args.seed)
-        seed_seconds = time.perf_counter() - started
+        writes: Timing | None = None
+        seed_seconds: float | None = None
+        if args.reuse is None:
+            started = time.perf_counter()
+            writes = seed(runtime, project, args.facts, people, args.workers, args.seed)
+            seed_seconds = time.perf_counter() - started
+        elif args.extra_writes > 0:
+            writes = seed(runtime, project, args.extra_writes, people, args.workers, args.seed + 1)
         with db.connection() as conn:
             conn.execute("ANALYZE")
             conn.commit()
@@ -241,10 +250,14 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "writers": args.workers,
             "embedder": runtime.embedder.model_id,
             "vector_index": args.vector_index,
+            "reader_pool": args.reader_pool,
+            "fuzzy_statements": args.fuzzy_statements,
             "vector_query_uses_index": plan_uses_index(runtime, project, scope, texts[0]),
-            "seed_seconds": round(seed_seconds, 1),
-            "write_throughput_per_s": round(args.facts / seed_seconds, 1),
-            "remember": writes.summary(),
+            "reused_database": args.reuse is not None,
+            "extra_writes": args.extra_writes if args.reuse is not None else 0,
+            "seed_seconds": round(seed_seconds, 1) if seed_seconds is not None else None,
+            "write_throughput_per_s": round(args.facts / seed_seconds, 1) if seed_seconds is not None else None,
+            "remember": writes.summary() if writes is not None else None,
             "search": search.summary(),
             "context": context.summary(),
             "search_exact_vectors": search_exact.summary(),
@@ -253,7 +266,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         }
     finally:
         db.close()
-        if not args.keep:
+        if not args.keep and args.reuse is None:
             drop_database(args.admin_url, url)
 
 
@@ -269,7 +282,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--admin-url",
         default=os.environ.get("AGENTMEM_TEST_ADMIN_URL", "postgresql://agentmem:agentmem@localhost:5432/postgres"),
     )
+    parser.add_argument("--reader-pool", type=int, default=8, help="0 runs search channels one after another")
+    parser.add_argument("--fuzzy-statements", action="store_true", help="also run whole-statement fuzzy matching")
     parser.add_argument("--keep", action="store_true")
+    parser.add_argument(
+        "--reuse", help="database URL kept by an earlier --keep run; skips seeding and only measures reads"
+    )
+    parser.add_argument("--extra-writes", type=int, default=0, help="with --reuse, time this many more writes")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     result = run(args)

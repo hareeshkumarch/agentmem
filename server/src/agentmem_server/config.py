@@ -74,6 +74,7 @@ class RetrievalSettings(BaseSettings):
     recency_half_life_days: float = 30.0
     entity_match_threshold: float = 0.6
     fuzzy_threshold: float = 0.2
+    fuzzy_statements: bool = False
     change_note_window_days: float = 30.0
     default_k: int = 10
     max_k: int = 200
@@ -120,6 +121,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://agentmem:agentmem@localhost:5432/agentmem"
     pool_min_size: int = 1
     pool_max_size: int = 10
+    reader_pool_max_size: int = Field(default=8, ge=0, le=100)
     statement_timeout_ms: int = 30_000
     idempotency_retention_hours: int = Field(default=24, ge=1)
     batch_max_items: int = Field(default=500, ge=1, le=10_000)

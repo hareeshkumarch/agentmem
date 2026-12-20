@@ -5,8 +5,11 @@ Two harnesses, both run against a fresh Postgres database that they create and d
 ## Latency (`latency.py`)
 
 ```bash
-uv run python benchmark/latency.py --facts 100000 --queries 200 --workers 4 --out benchmark/results/latency-100k.json
+uv run python benchmark/latency.py --facts 100000 --queries 200 --workers 4 --keep --out benchmark/results/latency-100k-before.json
+uv run python benchmark/latency.py --reuse <database url printed in the result> --facts 100000 --queries 200 --out benchmark/results/latency-100k-after.json
 ```
+
+`--reuse` skips seeding and only measures reads on a database kept by `--keep`, so before-and-after runs see identical data. `--reader-pool 0` runs the search channels one after another, and `--fuzzy-statements` turns whole-statement fuzzy matching back on.
 
 It writes synthetic facts through the service layer from several threads (people, cities, companies and hobbies, with both single-valued and multi-valued predicates), runs `ANALYZE`, then times `search` and `context` for the same queries twice: once with the HNSW index and once with exact vector scans on the same data. The JSON records the environment and whether the vector query plan used the index.
 
@@ -20,12 +23,30 @@ Machine: 4 CPUs, 15.7 GiB RAM, x86_64, Postgres 16.16 with pgvector 0.6.0 on the
 | `latency-10k-exact.json` | 10,000 | 2,686 | 31 / 60 / 71 | 122 | 54 / 67 / 71 | 63 / 76 / 79 |
 | `latency-100k.json` (HNSW) | 100,000 | 26,868 | 31 / 76 / 92 | 105 | 257 / 326 / 355 | 264 / 345 / 390 |
 | same data, exact vectors | | | | | 317 / 378 / 402 | 322 / 384 / 418 |
+| `latency-100k-before.json` (HNSW) | 100,000 | 26,868 | 24 / 61 / 73 | 132 | 213 / 268 / 286 | 226 / 280 / 319 |
+| `latency-100k-after.json` (HNSW), same database | | | | | 60 / 84 / 125 | 62 / 73 / 76 |
+| same data, exact vectors | | | | | 66 / 78 / 85 | 68 / 79 / 85 |
+
+### Search speed-up at 100k facts (Dec 20)
+
+`latency-100k-before.json` was seeded fresh with the code at d53fce8, kept, and then measured again with each change on the same database. Search times, p50 / p95 in milliseconds:
+
+| Fuzzy statements | Channels | Search | Result file |
+|---|---|---|---|
+| on | one after another | 216 / 270 | `latency-100k-variant-sequential-fuzzy.json` (the old behaviour) |
+| off | one after another | 111 / 132 | `latency-100k-variant-sequential.json` |
+| on | at the same time | 145 / 175 | `latency-100k-variant-parallel-fuzzy.json` |
+| off | at the same time | 60 / 84 | `latency-100k-after.json` (the new default) |
+
+Before the change, one search spent about 95 ms on whole-statement fuzzy matching, 47 ms on vectors, 43 ms on full-text and 41 ms finding entity names, measured channel by channel on this database. The build plan calls for vector, full-text and entity-name search; whole-statement fuzzy matching was an extra, so it is now off by default (`AGENTMEM_RETRIEVAL_FUZZY_STATEMENTS=true` turns it back on). Names are still matched fuzzily through the entity channel. The remaining channels now run at the same time: the search exports its REPEATABLE READ snapshot and each channel imports it on a connection from a separate reader pool (`AGENTMEM_READER_POOL_MAX_SIZE`, default 8; 0 runs them one after another).
+
+What changed in the results, on the 200 benchmark queries scored against the facts that answer them: precision at 10 stayed at 0.566, and the top hit was relevant for 139 queries, down from 143. 74% of the top-10 results are the same as before. Parallel and one-after-another runs returned identical top-10 lists for all 200 queries.
 
 What the numbers show:
 
 - Writes stay near 31 ms at the median from 10k to 100k facts. The first 100k run did not: entity resolution scanned every alias and entity embedding, about 240 ms per write at 34k entities, and seeding slowed to about 35 writes per second. Resolution now uses the trigram index and an HNSW index on entity embeddings, and the rerun above seeded at 105 writes per second.
 - At 10k facts the HNSW path is slightly slower than an exact scan, which is why the index is only used once the table has `AGENTMEM_RETRIEVAL_VECTOR_INDEX_MIN_ROWS` rows (20,000 by default). At 100k the index saves about 60 ms per search.
-- Search at 100k is dominated by lexical work, not vectors. Timing each channel on a 30k-fact database: fuzzy trigram matching about 54 ms, exact vector ranking about 30 ms, full-text about 18 ms, entity mention lookup about 15 ms. The fuzzy channel uses a word-similarity threshold of 0.2, which is too loose for the trigram index, so Postgres scans the scope. With `AGENTMEM_RETRIEVAL_FUZZY_THRESHOLD=0.4` the same query used the index and took about 6 ms. The default stays at 0.2 because the effect on recall has not been measured.
+- Before Dec 20, search at 100k was dominated by lexical work, not vectors. Timing each channel on a 30k-fact database: fuzzy trigram matching about 54 ms, exact vector ranking about 30 ms, full-text about 18 ms, entity mention lookup about 15 ms. The fuzzy channel uses a word-similarity threshold of 0.2, which is too loose for the trigram index, so Postgres scans the scope. With `AGENTMEM_RETRIEVAL_FUZZY_THRESHOLD=0.4` the same query used the index and took about 6 ms. The default stays at 0.2 because the effect on recall has not been measured.
 - The 10k runs were made before the entity index change; the 100k run includes it.
 
 ## Drift evaluation (`drift.py`)

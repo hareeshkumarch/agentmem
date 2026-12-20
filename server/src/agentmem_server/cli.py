@@ -58,10 +58,13 @@ def _worker(count: int) -> int:
     import socket
     import threading
 
+    from agentmem_server import telemetry
     from agentmem_server.api.app import build_runtime
     from agentmem_server.services.jobs import JobWorker
 
-    runtime = build_runtime(get_settings())
+    settings = get_settings()
+    shutdown = telemetry.configure(settings.telemetry)
+    runtime = build_runtime(settings)
     runtime.db.open()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -78,15 +81,21 @@ def _worker(count: int) -> int:
     for thread in threads:
         thread.join()
     runtime.db.close()
+    shutdown()
     return 0
 
 
 def _serve(host: str, port: int) -> int:
     import uvicorn
 
+    from agentmem_server import telemetry
     from agentmem_server.api.app import create_app
 
-    uvicorn.run(create_app(), host=host, port=port)
+    shutdown = telemetry.configure(get_settings().telemetry)
+    try:
+        uvicorn.run(create_app(), host=host, port=port)
+    finally:
+        shutdown()
     return 0
 
 

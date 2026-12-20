@@ -108,6 +108,14 @@ class EraseSettings(BaseSettings):
     min_probe_length: int = 3
 
 
+class TelemetrySettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_TELEMETRY_", extra="ignore")
+
+    exporter: Literal["none", "otlp", "console"] = "none"
+    service_name: str = "agentmem"
+    database_spans: bool = True
+
+
 class RateLimitSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENTMEM_RATE_LIMIT_", extra="ignore")
 
@@ -133,6 +141,7 @@ class Settings(BaseSettings):
     erase: EraseSettings = Field(default_factory=EraseSettings)
     jobs: JobSettings = Field(default_factory=JobSettings)
     rate_limit: RateLimitSettings = Field(default_factory=RateLimitSettings)
+    telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)
 
 
 @lru_cache(maxsize=1)

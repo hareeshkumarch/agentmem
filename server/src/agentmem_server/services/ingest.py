@@ -44,6 +44,7 @@ from agentmem_server.store.entities import resolve_or_create_entity
 from agentmem_server.store.episodes import episode_hash, find_duplicate, store_episode
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.telemetry import traced
 
 
 @dataclass(frozen=True)
@@ -92,6 +93,7 @@ class IngestService:
             )
         return self._rt.extractor
 
+    @traced("agentmem.ingest")
     def ingest(
         self,
         project: Project,

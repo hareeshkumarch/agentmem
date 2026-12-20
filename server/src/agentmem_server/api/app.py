@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from agentmem_server import telemetry
 from agentmem_server.api.deps import Services
 from agentmem_server.api.routes import admin, changes, inspect, jobs, memory
 from agentmem_server.config import Settings, get_settings
@@ -76,6 +77,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             active.db.close()
 
     app = FastAPI(title="agentmem", version="0.1.0", lifespan=lifespan)
+    telemetry.instrument_app(app, active.settings.telemetry)
     if active.settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,

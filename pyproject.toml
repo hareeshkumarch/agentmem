@@ -14,7 +14,7 @@ agentmem-mcp = { workspace = true }
 
 [dependency-groups]
 dev = [
-  "agentmem-server[anthropic]",
+  "agentmem-server[anthropic,otel]",
   "agentmem",
   "agentmem-mcp",
   "pytest>=8.3",

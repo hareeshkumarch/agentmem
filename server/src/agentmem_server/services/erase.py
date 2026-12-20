@@ -26,6 +26,7 @@ from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.fences import add_fences
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_scope, subtree_scope_ids, visible_scope_ids
+from agentmem_server.telemetry import traced
 
 LIMITATIONS = (
     "Database backups and replicas taken before the erase still hold the data until they rotate out.",
@@ -184,6 +185,7 @@ class EraseService:
             conn.rollback()
             return preview
 
+    @traced("agentmem.erase")
     def erase(self, project: Project, scope: ScopeRef, request: EraseRequest, ctx: WriteContext) -> EraseReport:
         with self._rt.db.transaction() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (hash_lock(project.id),))

@@ -19,6 +19,7 @@ from agentmem_server.store import facts as fact_store
 from agentmem_server.store.changes import current_version
 from agentmem_server.store.log import WriteContext, record_read, register_run
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.telemetry import traced
 
 logger = logging.getLogger("agentmem.reads")
 
@@ -88,6 +89,7 @@ class ReadService:
                 sweep_expired(conn, project.id, visible, ctx)
         return scope_id, list(visible)
 
+    @traced("agentmem.search")
     def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
         time = _normalized(request.time)
         vector, degraded = self._query_vector(request.query)
@@ -121,6 +123,7 @@ class ReadService:
                 hits=hits, read_id=str(read_id), memory_version=current_version(conn).encode(), degraded=degraded
             )
 
+    @traced("agentmem.context")
     def context(self, project: Project, scope: ScopeRef, request: ContextRequest, ctx: WriteContext) -> ContextResponse:
         time = _normalized(request.time)
         vector, degraded = self._query_vector(request.query)

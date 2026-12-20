@@ -23,6 +23,7 @@ from agentmem_server.store.idempotency import IdempotencyClaim, IdempotencyRaceE
 from agentmem_server.store.jobs import ClaimedJob, JobStatus, JobView
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, load_project
+from agentmem_server.telemetry import tracer
 
 logger = logging.getLogger("agentmem.jobs")
 
@@ -127,9 +128,16 @@ class JobWorker:
             job = job_store.claim_next(conn, self.name, self._rt.settings.jobs.lease_seconds)
         if job is None:
             return False
+        with tracer.start_as_current_span(
+            "agentmem.job", attributes={"agentmem.job.id": str(job.id), "agentmem.job.attempt": job.attempts}
+        ):
+            self._run(job)
+        return True
+
+    def _run(self, job: ClaimedJob) -> None:
         if job.attempts > job.max_attempts:
             self._finish(job, JobStatus.DEAD, error_code="lease_lost", error="the job's worker stopped too many times")
-            return True
+            return
         claim = IdempotencyClaim(
             project_id=job.project_id,
             key=f"agentmem-job:{job.id}",
@@ -139,7 +147,7 @@ class JobWorker:
         stored = self._stored(claim)
         if stored is not None:
             self._finish(job, JobStatus.SUCCEEDED, result=stored)
-            return True
+            return
         ctx = WriteContext(
             actor=job.actor, run_id=job.run_id, step=job.step, idempotency=claim, parent_run_id=job.parent_run_id
         )
@@ -169,7 +177,6 @@ class JobWorker:
             self._retry_or_stop(job, "internal_error", f"{type(exc).__name__}: {exc}", retryable=True)
         else:
             self._finish(job, JobStatus.SUCCEEDED, result=result.model_dump(mode="json"))
-        return True
 
     def run_forever(self, stop: threading.Event) -> None:
         while not stop.is_set():

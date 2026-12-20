@@ -102,8 +102,21 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_JOBS_WORKERS` | `1` | Job workers inside the API process; `0` leaves jobs to `agentmem-server worker` processes. `AGENTMEM_JOBS_MAX_ATTEMPTS`, `..._BACKOFF_SECONDS` and `..._LEASE_SECONDS` tune retries |
 | `AGENTMEM_READER_POOL_MAX_SIZE` | `8` | Extra read connections used to run a search's vector, full-text and entity channels at the same time on one shared snapshot; `0` runs them one after another |
 | `AGENTMEM_RETRIEVAL_FUZZY_STATEMENTS` | `false` | Adds whole-statement trigram matching as a fourth search channel. It helps with typos outside names but cost about 90 ms per search at 100k facts |
+| `AGENTMEM_TELEMETRY_EXPORTER` | `none` | `otlp` sends OpenTelemetry traces to the endpoint in the standard `OTEL_EXPORTER_OTLP_*` variables, `console` prints them. Needs the `otel` extra (included in the Docker image). See Tracing below |
 | `AGENTMEM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `0` (off) | Per-project token bucket kept in Postgres, so it holds across API processes; `AGENTMEM_RATE_LIMIT_BURST` (default 60) sets the bucket size. Refused requests get 429 with `Retry-After`, which the SDK waits for (capped by `RetryPolicy.max_wait_seconds`) |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
+
+## Tracing
+
+With `AGENTMEM_TELEMETRY_EXPORTER=otlp` (or `console`), `agentmem-server serve` and `agentmem-server worker` emit OpenTelemetry traces:
+
+- one server span per HTTP request (the health check is left out), from the FastAPI instrumentation
+- `agentmem.search` and `agentmem.context`, with a child `agentmem.search.channel` span per channel, also when channels run on reader threads
+- `agentmem.remember`, `remember_many`, `correct`, `retract`, `publish`, `ingest`, `erase` and `agentmem.job`
+- `agentmem.embed` and `agentmem.extract` around every embedding and extraction call
+- one span per SQL statement from the psycopg instrumentation (`AGENTMEM_TELEMETRY_DATABASE_SPANS=false` turns these off)
+
+Spans carry counts, ids, model names and SQL text with placeholders. They never carry query text, fact values, SQL parameters or the API key, and a test checks this. The request URL, including any query string such as a scope name, does go to the trace backend, and an erase does not reach data already exported there.
 
 ## Development
 

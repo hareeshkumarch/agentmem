@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextvars
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
@@ -105,7 +106,8 @@ class Database:
             return {name: tasks[name](conn) for name in names}
         snapshot_id = str(fetch_one(conn, "SELECT pg_export_snapshot() AS id")["id"])
         pending: dict[str, Future[T]] = {
-            name: self._workers.submit(self._in_snapshot, snapshot_id, tasks[name]) for name in names[1:]
+            name: self._workers.submit(contextvars.copy_context().run, self._in_snapshot, snapshot_id, tasks[name])
+            for name in names[1:]
         }
         try:
             first = tasks[names[0]](conn)

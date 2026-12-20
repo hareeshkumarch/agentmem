@@ -5,9 +5,14 @@ from agentmem_server.embeddings.base import Embedder
 from agentmem_server.embeddings.fastembed_provider import FastEmbedEmbedder
 from agentmem_server.embeddings.hashing import HashingEmbedder
 from agentmem_server.embeddings.openai_compatible import OpenAICompatibleEmbedder
+from agentmem_server.telemetry import TracedEmbedder
 
 
 def build_embedder(settings: EmbeddingSettings) -> Embedder:
+    return TracedEmbedder(_provider(settings))
+
+
+def _provider(settings: EmbeddingSettings) -> Embedder:
     if settings.provider == "hashing":
         return HashingEmbedder(settings.hashing_dimensions, settings.hashing_ngram_sizes)
     if settings.provider == "openai_compatible":

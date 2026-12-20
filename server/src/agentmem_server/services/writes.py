@@ -46,6 +46,7 @@ from agentmem_server.store.entities import get_entity, resolve_or_create_entity
 from agentmem_server.store.episodes import store_episode
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, ancestor_of_kind, resolve_scope, visible_scope_ids
+from agentmem_server.telemetry import traced
 
 DIRECT_EXTRACTOR_VERSION = "direct-api/1"
 
@@ -165,12 +166,14 @@ class WriteService:
             texts.append(names.object_entity)
         return _Prepared(data=data, name=name, names=names, draft=draft, texts=texts)
 
+    @traced("agentmem.remember")
     def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
         prepared = self._prepare(project, scope, data, self._policies.current(project))
         vectors = self._rt.embed_many(prepared.texts)
         with self._rt.db.transaction() as conn:
             return ctx.finish(conn, self._remember_in(conn, project, scope, prepared, vectors, ctx))
 
+    @traced("agentmem.remember_many")
     def remember_many(
         self, project: Project, scope: ScopeRef, items: Sequence[FactInput], ctx: WriteContext, *, atomic: bool
     ) -> BatchResult:
@@ -299,6 +302,7 @@ class WriteService:
         )
         return WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids))
 
+    @traced("agentmem.publish")
     def publish(
         self, project: Project, scope: ScopeRef, fact_id: UUID, target_kind: ScopeKind, ctx: WriteContext
     ) -> WriteResult:
@@ -409,6 +413,7 @@ class WriteService:
                 WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
             )
 
+    @traced("agentmem.correct")
     def correct(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext
     ) -> WriteResult:
@@ -487,6 +492,7 @@ class WriteService:
                 WriteResult(episode_id=episode.id, changes=[change], facts=fact_store.get_facts(conn, change.fact_ids)),
             )
 
+    @traced("agentmem.retract")
     def retract(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: RetractionInput, ctx: WriteContext
     ) -> WriteResult:

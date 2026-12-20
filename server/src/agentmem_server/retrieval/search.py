@@ -16,6 +16,7 @@ from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
 from agentmem_server.store.vector_index import FACT_VECTORS, estimated_rows
+from agentmem_server.telemetry import tracer
 
 
 class SearchHit(Model):
@@ -151,6 +152,17 @@ def _entity_ranked(
     return [row["id"] for row in rows]
 
 
+def _traced_channel(name: str, task: Callable[[Connection], list[UUID]]) -> Callable[[Connection], list[UUID]]:
+    def run_channel(channel: Connection) -> list[UUID]:
+        with tracer.start_as_current_span("agentmem.search.channel") as span:
+            span.set_attribute("agentmem.channel", name)
+            found = task(channel)
+            span.set_attribute("agentmem.channel.results", len(found))
+            return found
+
+    return run_channel
+
+
 def search_facts(
     conn: Connection,
     *,
@@ -194,7 +206,8 @@ def search_facts(
         channels["fuzzy"] = lambda channel: _fuzzy_ranked(
             channel, visible, clause, query, settings.fuzzy_threshold, pool
         )
-    ranked = run(channels) if run is not None else {name: task(conn) for name, task in channels.items()}
+    traced = {name: _traced_channel(name, task) for name, task in channels.items()}
+    ranked = run(traced) if run is not None else {name: task(conn) for name, task in traced.items()}
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     views = {view.id: view for view in fact_store.get_facts(conn, list(fused))}
     hits: list[SearchHit] = []

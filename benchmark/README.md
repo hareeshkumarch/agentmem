@@ -146,6 +146,19 @@ Recall is unchanged and the drift suite scored 1,700 of 1,700 (the 1,000-scenari
 
 A combined `(scope_id, search_vector)` GIN index for the full-text channel was also tried and gave no gain (6 to 9 ms either way, same results), so it was not added.
 
+### End of Dec 20 on fresh databases
+
+Two fresh 100k seeds with the code at the end of the day (pgvector 0.8.1, half-precision indexes, iterative scans, the resolver fixes for arrival order, trust and retraction), compared with the fresh seeds from earlier that day.
+
+| | Morning, 0.6.0, 4 writers (`latency-100k-pass2-after.json`) | End of day, 4 writers | Afternoon, 0.6.0, 8 writers | End of day, 8 writers |
+|---|---|---|---|---|
+| Writes per second | 129 | 131 | 94.5 | 105 |
+| Write p50 / p95 (ms) | 29.1 / 50.2 | 28.3 / 51.6 | 83.4 / 133.3 | 75.2 / 119.8 |
+| Search p50 / p95 (ms) | 28.7 / 44.2 (vacuumed) | 27.4 / 34.2 | 45.0 / 76.5 | 23.5 / 34.9 |
+| Context p50 / p95 (ms) | 27.6 / 41.4 (vacuumed) | 26.8 / 35.8 | 49.3 / 84.9 | 28.2 / 39.1 |
+
+Writes cost the same as in the morning even though the resolver now checks trust and arrival order on every dated value, because those checks use the rows it already reads. With 8 writers on 4 CPUs the write times are mostly queueing. Searches measured right after seeding vary by several milliseconds between runs on this machine; the same-database comparisons in the sections above are the better guide to what each change did. Files: `latency-100k-fresh-end-of-day.json` (8 writers), `latency-100k-fresh-end-of-day-4-writers.json`.
+
 ### Recall (`recall.py`)
 
 ```bash

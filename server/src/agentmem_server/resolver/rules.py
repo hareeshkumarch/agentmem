@@ -111,10 +111,6 @@ def covers(fact: ExistingFact, instant: datetime) -> bool:
     return starts_before and ends_after
 
 
-def _open_ended(facts: Sequence[ExistingFact]) -> list[ExistingFact]:
-    return [fact for fact in facts if fact.valid_to is None]
-
-
 def _matching_row(facts: Sequence[ExistingFact], key: ObjectKey, instant: datetime | None) -> ExistingFact | None:
     for fact in facts:
         if fact.object_key != key:

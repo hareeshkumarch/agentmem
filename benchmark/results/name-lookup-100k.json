@@ -1,0 +1,17 @@
+{
+  "aliases": 43415,
+  "queries": 200,
+  "threshold": 0.6,
+  "full_scan": {
+    "p50_ms": 41.97,
+    "p95_ms": 50.81,
+    "max_ms": 90.99
+  },
+  "trigram_postings": {
+    "p50_ms": 8.62,
+    "p95_ms": 14.26,
+    "max_ms": 17.19
+  },
+  "different_answers": 0,
+  "queries_naming_an_entity": 200
+}

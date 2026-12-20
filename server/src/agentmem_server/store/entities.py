@@ -340,8 +340,14 @@ def entities_named_in(conn: Connection, visible: Sequence[UUID], text: str, thre
     if not normalized:
         return []
     rows = conn.execute(
-        "SELECT DISTINCT a.entity_id FROM entity_aliases a JOIN entities e ON e.id = a.entity_id "
-        "WHERE a.scope_id = ANY(%s) AND e.merged_into IS NULL AND word_similarity(a.alias_norm, %s) >= %s",
-        (list(visible), normalized, threshold),
+        "WITH shared AS MATERIALIZED ("
+        " SELECT t.entity_id, t.alias_norm FROM entity_alias_trigrams t"
+        " WHERE t.trigram = ANY(show_trgm(%(text)s)) AND t.scope_id = ANY(%(visible)s)"
+        " GROUP BY t.entity_id, t.alias_norm, t.trigrams"
+        " HAVING count(*)::real / t.trigrams::real >= %(threshold)s)"
+        " SELECT DISTINCT s.entity_id FROM shared s"
+        " WHERE word_similarity(s.alias_norm, %(text)s) >= %(threshold)s"
+        " AND (SELECT e.merged_into IS NULL FROM entities e WHERE e.id = s.entity_id)",
+        {"text": normalized, "visible": list(visible), "threshold": threshold},
     ).fetchall()
     return [row["entity_id"] for row in rows]

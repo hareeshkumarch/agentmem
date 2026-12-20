@@ -26,6 +26,10 @@ Machine: 4 CPUs, 15.7 GiB RAM, x86_64, Postgres 16.16 with pgvector 0.6.0 on the
 | `latency-100k-before.json` (HNSW) | 100,000 | 26,868 | 24 / 61 / 73 | 132 | 213 / 268 / 286 | 226 / 280 / 319 |
 | `latency-100k-after.json` (HNSW), same database | | | | | 60 / 84 / 125 | 62 / 73 / 76 |
 | same data, exact vectors | | | | | 66 / 78 / 85 | 68 / 79 / 85 |
+| `latency-100k-row-security.json` (HNSW), fresh seed with row-level security | 100,000 | 26,868 | 27 / 82 / 97 | 109 | 73 / 96 / 100 | 77 / 101 / 112 |
+| same data, exact vectors | | | | | 105 / 120 / 125 | 103 / 121 / 128 |
+| `latency-100k-name-index.json` (HNSW), same database after migrations 0013 and 0014 | | | | | 53 / 85 / 148 | 55 / 63 / 70 |
+| same data, exact vectors | | | | | 72 / 85 / 96 | 74 / 89 / 95 |
 
 ### Search speed-up at 100k facts (Dec 20)
 
@@ -48,6 +52,25 @@ What the numbers show:
 - At 10k facts the HNSW path is slightly slower than an exact scan, which is why the index is only used once the table has `AGENTMEM_RETRIEVAL_VECTOR_INDEX_MIN_ROWS` rows (20,000 by default). At 100k the index saves about 60 ms per search.
 - Before Dec 20, search at 100k was dominated by lexical work, not vectors. Timing each channel on a 30k-fact database: fuzzy trigram matching about 54 ms, exact vector ranking about 30 ms, full-text about 18 ms, entity mention lookup about 15 ms. The fuzzy channel uses a word-similarity threshold of 0.2, which is too loose for the trigram index, so Postgres scans the scope. With `AGENTMEM_RETRIEVAL_FUZZY_THRESHOLD=0.4` the same query used the index and took about 6 ms. The default stays at 0.2 because the effect on recall has not been measured.
 - The 10k runs were made before the entity index change; the 100k run includes it.
+
+### Row-level security and entity-name lookup at 100k facts (Dec 20)
+
+Turning on row-level security (migration 0012) made search about 13 ms slower at the median (60 to 73 ms) and exact vector scans about 40 ms slower. The policies called `current_setting` on every row they checked. Migration 0014 wraps those calls in subqueries, so Postgres evaluates them once per query.
+
+Entity-name lookup used to compare the query with every alias in the visible scopes. Migration 0013 adds `entity_alias_trigrams`, one row per alias trigram, kept in step with `entity_aliases` by a trigger. A lookup now reads the postings for the query's trigrams, keeps aliases whose shared trigrams could reach the threshold, and checks only those with `word_similarity`. Because `word_similarity` is the share of an alias's trigrams found in one stretch of the query, an alias that shares fewer trigrams with the whole query cannot pass, so the answers are the same as the full scan.
+
+```bash
+uv run python -m benchmark.name_lookup <database url kept by latency.py --keep> --out benchmark/results/name-lookup-100k.json
+```
+
+`name-lookup-100k.json`, 200 benchmark queries on the same 100k database (43,415 aliases), with migration 0014 in place for both:
+
+| Lookup | p50 | p95 | max |
+|---|---|---|---|
+| Full `word_similarity` scan (the old query) | 42 ms | 51 ms | 91 ms |
+| Trigram postings with exact recheck | 9 ms | 14 ms | 17 ms |
+
+Both returned the same entities for all 200 queries. With the per-row policies still in place, the full scan took 55 ms at the median. The synthetic names reuse 12 first and 10 last names, so common trigrams point at thousands of aliases; real names are usually more varied. Search p99 in `latency-100k-name-index.json` is 148 ms because of a few slow outliers that the p95 does not show.
 
 ## Drift evaluation (`drift.py`)
 

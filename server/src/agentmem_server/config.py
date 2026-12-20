@@ -72,7 +72,7 @@ class RetrievalSettings(BaseSettings):
     confidence_weight: float = 0.005
     recency_weight: float = 0.005
     recency_half_life_days: float = 30.0
-    entity_match_threshold: float = 0.6
+    entity_match_threshold: float = Field(default=0.6, gt=0.0, le=1.0)
     fuzzy_threshold: float = 0.2
     fuzzy_statements: bool = False
     change_note_window_days: float = 30.0

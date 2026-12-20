@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from agentmem_server.domain.enums import Cardinality, FactStatus
+from agentmem_server.domain.enums import Cardinality, EpisodeKind, FactStatus
 from agentmem_server.domain.inputs import RetractionInput
 from agentmem_server.domain.models import TimeFilter
 from agentmem_server.services.writes import WriteService
@@ -164,3 +164,53 @@ def test_retracting_any_claim_matches_a_reference_timeline_without_it(runtime, d
         for probe in probes
     ]
     assert held == [modelled_at(remaining, probe) for probe in probes], (arrival, retracted)
+
+
+TRUSTED = [EpisodeKind.USER_MESSAGE, EpisodeKind.AGENT_MESSAGE]
+
+claims_with_trust = st.lists(
+    st.tuples(st.integers(min_value=0, max_value=60), st.sampled_from(DISTINCT), st.sampled_from(TRUSTED)),
+    min_size=1,
+    max_size=5,
+    unique_by=(lambda claim: claim[0], lambda claim: claim[1]),
+)
+
+
+def trusted_at(runtime, claims: list[tuple[int, str, EpisodeKind]], day: float) -> list[str]:
+    holder: tuple[str, int] | None = None
+    for start, value, kind in sorted(claims):
+        if start > day:
+            break
+        trust = runtime.trust_for(kind)
+        if holder is None or trust >= holder[1]:
+            holder = (value, trust)
+    return [holder[0]] if holder is not None else []
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(claims=claims_with_trust, order=st.randoms(use_true_random=False))
+def test_trust_gives_the_same_history_in_any_arrival_order(runtime, claims, order):
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    arrival = list(claims)
+    order.shuffle(arrival)
+    for day, value, kind in arrival:
+        remember(
+            runtime,
+            project,
+            "home",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.ONE,
+            source_kind=kind,
+        )
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "home", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+    assert held == [trusted_at(runtime, claims, probe) for probe in probes], arrival

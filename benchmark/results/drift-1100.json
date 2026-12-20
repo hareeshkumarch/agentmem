@@ -1,15 +1,15 @@
 {
-  "scenarios_file": "benchmark/scenarios/drift-1000.jsonl",
-  "scenarios": 1000,
-  "questions": 1700,
+  "scenarios_file": "benchmark/scenarios/drift-1100.jsonl",
+  "scenarios": 1100,
+  "questions": 1900,
   "k": 10,
   "embedder": "hashing:char3-4-5:d512",
   "baseline": "every write appended to a log; answers take the most recently written value for single-valued predicates and every value ever written for multi-valued ones; no valid time, trust or retraction handling",
   "results": {
     "agentmem": {
       "overall": {
-        "right": 1700,
-        "total": 1700,
+        "right": 1900,
+        "total": 1900,
         "accuracy": 1.0
       },
       "by_question": {
@@ -108,14 +108,26 @@
           "total": 100,
           "accuracy": 1.0,
           "examples_missed": []
+        },
+        "late_trusted": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "late_trusted:as_of": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
         }
       }
     },
     "latest_write_baseline": {
       "overall": {
-        "right": 700,
-        "total": 1700,
-        "accuracy": 0.4118
+        "right": 900,
+        "total": 1900,
+        "accuracy": 0.4737
       },
       "by_question": {
         "moves": {
@@ -663,6 +675,18 @@
               ]
             }
           ]
+        },
+        "late_trusted": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "late_trusted:as_of": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
         }
       }
     }

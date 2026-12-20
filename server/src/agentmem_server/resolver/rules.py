@@ -69,13 +69,20 @@ class Retract:
 
 
 @dataclass(frozen=True)
+class Contest:
+    fact_id: UUID
+    valid_to: datetime | None
+    reason: EndReason | None
+
+
+@dataclass(frozen=True)
 class Reopen:
     fact_id: UUID
     valid_to: datetime | None
     reason: EndReason | None
 
 
-Action = Reinforce | Insert | CloseVersion | Retract | Reopen
+Action = Reinforce | Insert | CloseVersion | Retract | Reopen | Contest
 
 
 @dataclass(frozen=True)
@@ -235,8 +242,8 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         instant = candidate.observed_at
     covering = _covering(asserted, instant)
     if covering is None:
-        next_start = _next_start(asserted, instant)
-        if next_start is None:
+        end, reason, demoted = _until_stronger(candidate, asserted, instant)
+        if end is None and not demoted:
             return Decision(
                 rule="add",
                 explanation="every earlier value had already ended before this one starts",
@@ -244,31 +251,26 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
             )
         return Decision(
             rule="backfill",
-            explanation="the value is dated before the current one, so it is stored as history",
+            explanation=_with_demotions(
+                "the value is dated before the current one, so it is stored as history", demoted
+            ),
             actions=(
-                Insert(
-                    FactStatus.ASSERTED,
-                    instant,
-                    next_start,
-                    from_observed_time=from_observed,
-                    end_reason=EndReason.SUPERSEDED,
-                ),
+                *demoted,
+                Insert(FactStatus.ASSERTED, instant, end, from_observed_time=from_observed, end_reason=reason),
             ),
         )
     if covering.valid_from is not None and covering.valid_from == instant:
         if candidate.outranks(covering) and candidate.trust > covering.trust:
+            end, reason, demoted = _until_stronger(candidate, asserted, instant)
             return Decision(
                 rule="override",
-                explanation="a more trusted source gives a different value for the same period",
+                explanation=_with_demotions(
+                    "a more trusted source gives a different value for the same period", demoted
+                ),
                 actions=(
                     Retract(covering.id),
-                    Insert(
-                        FactStatus.ASSERTED,
-                        instant,
-                        covering.valid_to,
-                        from_observed_time=from_observed,
-                        end_reason=covering.end_reason,
-                    ),
+                    *demoted,
+                    Insert(FactStatus.ASSERTED, instant, end, from_observed_time=from_observed, end_reason=reason),
                 ),
             )
         return _hold(
@@ -295,24 +297,45 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         if covering.valid_to is None
         else "the value changed inside an already closed period, so that period is split"
     )
-    end, reason = _end_after_replacing(covering, asserted, instant)
+    end, reason, demoted = _until_stronger(candidate, asserted, instant)
     return Decision(
         rule=rule,
-        explanation=explanation,
+        explanation=_with_demotions(explanation, demoted),
         actions=(
             CloseVersion(covering.id, instant, EndReason.SUPERSEDED),
+            *demoted,
             Insert(FactStatus.ASSERTED, instant, end, from_observed_time=from_observed, end_reason=reason),
         ),
     )
 
 
-def _end_after_replacing(
-    covering: ExistingFact, asserted: Sequence[ExistingFact], instant: datetime
-) -> tuple[datetime | None, EndReason | None]:
-    if covering.valid_to is None or covering.end_reason is EndReason.SUPERSEDED:
-        return covering.valid_to, covering.end_reason
-    following = _next_start(asserted, instant)
-    return following, EndReason.SUPERSEDED if following is not None else None
+def _stands_against(fact: ExistingFact, candidate: Candidate) -> bool:
+    if candidate.inferred and not fact.inferred:
+        return True
+    if fact.inferred and not candidate.inferred:
+        return False
+    return fact.trust >= candidate.trust
+
+
+def _until_stronger(
+    candidate: Candidate, asserted: Sequence[ExistingFact], instant: datetime
+) -> tuple[datetime | None, EndReason | None, tuple[Contest, ...]]:
+    later = sorted(
+        (fact for fact in asserted if fact.valid_from is not None and fact.valid_from > instant),
+        key=lambda fact: (fact.valid_from, str(fact.id)),
+    )
+    demoted: list[Contest] = []
+    for fact in later:
+        if _stands_against(fact, candidate):
+            return fact.valid_from, EndReason.SUPERSEDED, tuple(demoted)
+        demoted.append(Contest(fact.id, fact.valid_to, fact.end_reason))
+    return None, None, tuple(demoted)
+
+
+def _with_demotions(explanation: str, demoted: Sequence[Contest]) -> str:
+    if not demoted:
+        return explanation
+    return explanation + "; later values from less trusted sources are kept as contested"
 
 
 def _hold(

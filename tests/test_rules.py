@@ -9,6 +9,7 @@ from agentmem_server.domain.enums import Cardinality, EndReason, FactStatus, Pol
 from agentmem_server.resolver.rules import (
     Candidate,
     CloseVersion,
+    Contest,
     ExistingFact,
     Insert,
     Reinforce,
@@ -87,6 +88,33 @@ def test_backfill_splits_closed_period() -> None:
     assert decision.actions == (
         CloseVersion(old.id, T1, EndReason.SUPERSEDED),
         Insert(FactStatus.ASSERTED, T1, T2, from_observed_time=False, end_reason=EndReason.SUPERSEDED),
+    )
+
+
+def test_an_earlier_trusted_value_keeps_later_less_trusted_values_contested() -> None:
+    guess = fact("hyd", start=T1, trust=1)
+    stated = fact("chennai", start=T2, trust=3)
+    decision = resolve(cand("pune", start=T0, trust=3), Cardinality.ONE, [guess, stated])
+    assert decision.rule == "backfill"
+    assert decision.actions == (
+        Contest(guess.id, None, None),
+        Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False, end_reason=EndReason.SUPERSEDED),
+    )
+
+
+def test_a_later_value_of_equal_trust_still_takes_over() -> None:
+    later = fact("hyd", start=T2, trust=3)
+    decision = resolve(cand("pune", start=T0, trust=3), Cardinality.ONE, [later])
+    assert decision.actions == (
+        Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False, end_reason=EndReason.SUPERSEDED),
+    )
+
+
+def test_a_stated_value_is_not_contested_by_an_earlier_inferred_one() -> None:
+    stated = fact("hyd", start=T2, trust=1)
+    decision = resolve(cand("pune", start=T0, trust=4, inferred=True), Cardinality.ONE, [stated])
+    assert decision.actions == (
+        Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False, end_reason=EndReason.SUPERSEDED),
     )
 
 

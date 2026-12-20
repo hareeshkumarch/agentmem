@@ -129,7 +129,7 @@ Same database as the section above, on pgvector 0.8.1. The HNSW indexes now inde
 | Search p50 in two alternating runs (ms) | 24.7, 30.5 | 25.4, 24.1 |
 | Context p50 in two alternating runs (ms) | 29.1, 30.2 | 27.8, 27.6 |
 
-Recall is unchanged (precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793, first hit right 0.9612) and the drift suite scores 1,700 of 1,700. The vector step gets about a quarter faster, but end to end the gain is within the noise of this machine, because the other channels and reading the facts take most of the rest. The clearer gains are the halved index, which keeps more of it in memory as data grows, and the dimension limit: pgvector indexes `halfvec` up to 4,000 dimensions against 2,000 for `vector`, so larger embedding models can use the index. Switching precision builds the new index concurrently and then drops the old one. pgvector before 0.7 has no `halfvec`, so it keeps full precision.
+Recall is unchanged (precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793, first hit right 0.9612) and the drift suite scored 1,700 of 1,700 (the 1,000-scenario set of that day). The vector step gets about a quarter faster, but end to end the gain is within the noise of this machine, because the other channels and reading the facts take most of the rest. The clearer gains are the halved index, which keeps more of it in memory as data grows, and the dimension limit: pgvector indexes `halfvec` up to 4,000 dimensions against 2,000 for `vector`, so larger embedding models can use the index. Switching precision builds the new index concurrently and then drops the old one. pgvector before 0.7 has no `halfvec`, so it keeps full precision.
 
 Files: `latency-100k-pgvector-0.8.1-half.json`, `latency-100k-pgvector-0.8.1-full-repeat.json`, `latency-100k-pgvector-0.8.1-half-repeat.json`, `recall-100k-pgvector-0.8.1-half.json`.
 
@@ -142,7 +142,7 @@ Same database, half-precision indexes. A search used to load every fused candida
 | Search p50 / p95 (ms) | 25.4 / 35.1, 24.1 / 32.2 | 22.0 / 38.5, 20.9 / 28.1 |
 | Context p50 / p95 (ms) | 27.8 / 39.1, 27.6 / 39.3 | 25.6 / 33.5, 23.6 / 30.6 |
 
-Recall is unchanged and the drift suite scores 1,700 of 1,700. Files: `latency-100k-light-ranking-1.json`, `latency-100k-light-ranking-2.json`.
+Recall is unchanged and the drift suite scored 1,700 of 1,700 (the 1,000-scenario set of that day). Files: `latency-100k-light-ranking-1.json`, `latency-100k-light-ranking-2.json`.
 
 A combined `(scope_id, search_vector)` GIN index for the full-text channel was also tried and gave no gain (6 to 9 ms either way, same results), so it was not added.
 
@@ -167,15 +167,17 @@ The overall numbers are identical. Per question, 6 of the "employer and hobbies"
 ## Drift evaluation (`drift.py`)
 
 ```bash
-uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-1000.jsonl
-uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-1000.jsonl --out benchmark/results/drift-1000.json
+uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-1100.jsonl
+uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-1100.jsonl --out benchmark/results/drift-1100.json
 ```
 
 Each scenario is a list of events (`remember`, `correct`, `retract`, and `mark`, which notes the time) followed by questions with expected answers. The runner replays every scenario into one project, so the subjects compete with each other in search, then answers each question with a search filtered to the question's predicate and keeps asserted facts about the named subject. Any JSON-lines file in this format can be replayed.
 
+The last two kinds were added after property tests found the bugs they cover. Before the fixes, agentmem answered 0 of 200 on each: a retracted move left no value at all, and an agent's later guess that arrived first stayed current after the user's earlier statement arrived. The baseline gets the second kind right only because the user's statement is also the last write.
+
 The baseline is a latest-write log: it keeps every write, answers single-valued questions with the most recently written value and multi-valued ones with every value ever written, and has no valid time, trust or retraction handling. It stands in for an append-only memory that ranks by recency.
 
-### Results (`drift-1000.json`, 1,000 scenarios, 1,700 questions)
+### Results (`drift-1100.json`, 1,100 scenarios, 1,900 questions)
 
 | Question | agentmem | Latest-write baseline |
 |---|---|---|
@@ -195,6 +197,8 @@ The baseline is a latest-write log: it keeps every write, answers single-valued 
 | Past value before that ending | 100 / 100 | 100 / 100 |
 | Current value after a mistaken move is retracted | 100 / 100 | 0 / 100 |
 | Past value inside the retracted move's period | 100 / 100 | 0 / 100 |
-| Overall | 1,700 / 1,700 | 700 / 1,700 |
+| Current value when an agent's later guess arrives before the user's earlier statement | 100 / 100 | 100 / 100 |
+| Past value inside that guess's period | 100 / 100 | 100 / 100 |
+| Overall | 1,900 / 1,900 | 900 / 1,900 |
 
 These scenarios test the temporal, trust and retraction rules on structured writes. They do not test extraction from free text or semantic recall with a real embedding model, and a perfect score here says nothing about either. The suite also runs in CI on a smaller set (`tests/test_drift_eval.py`).

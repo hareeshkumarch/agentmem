@@ -25,6 +25,7 @@ from agentmem_server.resolver.rules import (
     Action,
     Candidate,
     CloseVersion,
+    Contest,
     Decision,
     ExistingFact,
     Insert,
@@ -181,6 +182,8 @@ def _action_payload(action: Action) -> dict[str, Any]:
         }
     if isinstance(action, Retract):
         return {"type": "retract", "fact_id": str(action.fact_id)}
+    if isinstance(action, Contest):
+        return {"type": "contest", "fact_id": str(action.fact_id)}
     if isinstance(action, Reopen):
         return {
             "type": "reopen",
@@ -230,6 +233,16 @@ def _apply_actions(
             valid_to = row["valid_to"] if row is not None else None
             version = fact_store.new_version(
                 conn, action.fact_id, status=FactStatus.RETRACTED, valid_to=valid_to, end_reason=None, stamp=stamp
+            )
+            touched.extend([action.fact_id, version])
+        elif isinstance(action, Contest):
+            version = fact_store.new_version(
+                conn,
+                action.fact_id,
+                status=FactStatus.CONTESTED,
+                valid_to=action.valid_to,
+                end_reason=action.reason,
+                stamp=stamp,
             )
             touched.extend([action.fact_id, version])
         elif isinstance(action, Reopen):

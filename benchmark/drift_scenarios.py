@@ -178,6 +178,23 @@ def mistaken_move(rng: random.Random, subject: str) -> Scenario:
     }
 
 
+def late_trusted(rng: random.Random, subject: str) -> Scenario:
+    stated, guessed = rng.sample(COMPANIES, 2)
+    return {
+        "events": [
+            {
+                "op": "remember",
+                "fact": fact(subject, "works_at", guessed, "one", valid_from=day(30), source_kind="agent_message"),
+            },
+            {"op": "remember", "fact": fact(subject, "works_at", stated, "one", valid_from=day(0))},
+        ],
+        "questions": [
+            question(subject, "works_at", f"where does {subject} work", [stated]),
+            question(subject, "works_at", f"where did {subject} work", [stated], as_of=day(45)),
+        ],
+    }
+
+
 KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "moves": moves,
     "late_news": late_news,
@@ -189,6 +206,7 @@ KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "restated_late_news": restated_late_news,
     "early_ending": early_ending,
     "mistaken_move": mistaken_move,
+    "late_trusted": late_trusted,
 }
 
 

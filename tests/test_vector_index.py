@@ -82,7 +82,10 @@ def test_vector_query_matches_the_index_expression(runtime: Runtime, project: Pr
     assert f"Index Scan using {spec.name}" in text
 
 
-def test_indexed_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime, project: Project):
+def test_indexed_search_returns_the_same_facts_as_an_exact_scan(isolated_runtime: Runtime):
+    runtime = isolated_runtime
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "alone")
     seed(runtime, project, 6)
     visible = visible_for(runtime, project, ScopeRef(user="hareesh"))
     dims = runtime.vector_indexes.dimensions_for(runtime.embedder.model_id)
@@ -211,7 +214,10 @@ def test_iterative_scan_is_used_when_the_extension_supports_it(runtime: Runtime)
     assert runtime.vector_indexes.iterative_scan is supported
 
 
-def test_iterative_search_returns_the_same_facts_as_an_exact_scan(runtime: Runtime, project: Project):
+def test_iterative_search_returns_the_same_facts_as_an_exact_scan(isolated_runtime: Runtime):
+    runtime = isolated_runtime
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "alone")
     if not runtime.vector_indexes.iterative_scan:
         pytest.skip("pgvector before 0.8 has no iterative index scans")
     seed(runtime, project, 6)

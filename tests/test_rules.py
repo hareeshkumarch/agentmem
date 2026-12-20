@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from agentmem_server.resolver.rules import (
     ExistingFact,
     Insert,
     Reinforce,
+    Reopen,
     ResolutionError,
     Retract,
     combine_confidence,
@@ -72,7 +74,9 @@ def test_backfill_before_current_value() -> None:
     current = fact("hyd", start=T2)
     decision = resolve(cand("pune", start=T0), Cardinality.ONE, [current])
     assert decision.rule == "backfill"
-    assert decision.actions == (Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False),)
+    assert decision.actions == (
+        Insert(FactStatus.ASSERTED, T0, T2, from_observed_time=False, end_reason=EndReason.SUPERSEDED),
+    )
 
 
 def test_backfill_splits_closed_period() -> None:
@@ -82,7 +86,7 @@ def test_backfill_splits_closed_period() -> None:
     assert decision.rule == "backfill"
     assert decision.actions == (
         CloseVersion(old.id, T1, EndReason.SUPERSEDED),
-        Insert(FactStatus.ASSERTED, T1, T2, from_observed_time=False),
+        Insert(FactStatus.ASSERTED, T1, T2, from_observed_time=False, end_reason=EndReason.SUPERSEDED),
     )
 
 
@@ -238,6 +242,43 @@ def test_explicit_retraction() -> None:
     target = fact("pune", start=T0)
     decision = resolve(cand(None, target_fact_id=target.id), Cardinality.ONE, [target])
     assert decision.rule == "retract"
+    assert decision.actions == (Retract(target.id),)
+
+
+def replaced(key: str, *, start: datetime | None, end: datetime, reason: EndReason) -> ExistingFact:
+    return replace(fact(key, start=start, end=end), end_reason=reason)
+
+
+def test_retracting_a_replacement_reopens_the_value_it_cut_short() -> None:
+    earlier = replaced("pune", start=T0, end=T1, reason=EndReason.SUPERSEDED)
+    target = fact("hyd", start=T1)
+    decision = resolve(cand(None, target_fact_id=target.id), Cardinality.ONE, [earlier, target])
+    assert decision.actions == (Retract(target.id), Reopen(earlier.id, None, None))
+
+
+def test_a_reopened_value_stops_at_the_next_value_or_its_own_ending() -> None:
+    earlier = replaced("pune", start=T0, end=T1, reason=EndReason.SUPERSEDED)
+    target = replaced("hyd", start=T1, end=T2, reason=EndReason.SUPERSEDED)
+    later = fact("chennai", start=T2)
+    decision = resolve(cand(None, target_fact_id=target.id), Cardinality.ONE, [earlier, target, later])
+    assert decision.actions == (Retract(target.id), Reopen(earlier.id, T2, EndReason.SUPERSEDED))
+    stop = fact("pune", start=NOW, status=FactStatus.ENDED)
+    decision = resolve(cand(None, target_fact_id=target.id), Cardinality.ONE, [earlier, target, stop])
+    assert decision.actions == (Retract(target.id), Reopen(earlier.id, NOW, EndReason.NEGATED))
+
+
+def test_retracting_an_ending_reopens_only_the_value_it_ended() -> None:
+    ended = replaced("pune", start=T0, end=T1, reason=EndReason.NEGATED)
+    other = replaced("hyd", start=None, end=T1, reason=EndReason.SUPERSEDED)
+    stop = fact("pune", start=T1, status=FactStatus.ENDED)
+    decision = resolve(cand(None, target_fact_id=stop.id), Cardinality.MANY, [ended, other, stop])
+    assert decision.actions == (Retract(stop.id), Reopen(ended.id, None, None))
+
+
+def test_retracting_a_value_does_not_reopen_one_that_ended_for_another_reason() -> None:
+    expired = replaced("pune", start=T0, end=T1, reason=EndReason.EXPIRED)
+    target = fact("hyd", start=T1)
+    decision = resolve(cand(None, target_fact_id=target.id), Cardinality.ONE, [expired, target])
     assert decision.actions == (Retract(target.id),)
 
 

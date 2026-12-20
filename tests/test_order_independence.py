@@ -4,12 +4,15 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from agentmem_server.domain.enums import Cardinality, FactStatus
+from agentmem_server.domain.inputs import RetractionInput
 from agentmem_server.domain.models import TimeFilter
+from agentmem_server.services.writes import WriteService
+from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import ensure_project
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from .helpers import current, remember
+from .helpers import USER, current, remember
 
 BASE = datetime(2026, 1, 1, tzinfo=UTC)
 VALUES = ["alpha", "beta", "gamma"]
@@ -87,3 +90,77 @@ def test_endings_give_the_same_history_in_any_arrival_order(runtime, claims, fir
     second.shuffle(two)
     probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
     assert history_after(runtime, one, probes) == history_after(runtime, two, probes), (one, two)
+
+
+def modelled_at(claims: list[tuple[int, str, bool]], day: float) -> list[str]:
+    started = [claim for claim in claims if not claim[2] and claim[0] <= day]
+    if not started:
+        return []
+    start, value, _ = max(started)
+    ended = any(ending and held == value and start < when <= day for when, held, ending in claims)
+    return [] if ended else [value]
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(claims=claims_with_endings, order=st.randoms(use_true_random=False))
+def test_values_and_endings_match_a_reference_timeline(runtime, claims, order):
+    arrival = list(claims)
+    order.shuffle(arrival)
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = history_after(runtime, arrival, probes)
+    assert held == [modelled_at(claims, probe) for probe in probes], arrival
+
+
+DISTINCT = ["alpha", "beta", "gamma", "delta", "epsilon"]
+
+
+@st.composite
+def claims_with_one_retraction(draw):
+    values = draw(st.lists(st.sampled_from(DISTINCT), min_size=1, max_size=4, unique=True))
+    ending_count = draw(st.integers(min_value=0, max_value=3))
+    days = draw(
+        st.lists(
+            st.integers(min_value=0, max_value=60),
+            min_size=len(values) + ending_count,
+            max_size=len(values) + ending_count,
+            unique=True,
+        )
+    )
+    claims = [(days[index], value, False) for index, value in enumerate(values)]
+    claims += [(days[len(values) + index], draw(st.sampled_from(values)), True) for index in range(ending_count)]
+    return claims, draw(st.integers(min_value=0, max_value=len(claims) - 1))
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(drawn=claims_with_one_retraction(), order=st.randoms(use_true_random=False))
+def test_retracting_any_claim_matches_a_reference_timeline_without_it(runtime, drawn, order):
+    claims, pick = drawn
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    arrival = list(claims)
+    order.shuffle(arrival)
+    stored = {}
+    for day, value, ended in arrival:
+        result = remember(
+            runtime,
+            project,
+            "home",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.ONE,
+            negate=ended,
+        )
+        stored[(day, value, ended)] = result.changes[0].result_fact_id
+    retracted = claims[pick]
+    WriteService(runtime).retract(project, USER, stored[retracted], RetractionInput(), WriteContext())
+    remaining = [claim for claim in claims if claim != retracted]
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "home", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+    assert held == [modelled_at(remaining, probe) for probe in probes], (arrival, retracted)

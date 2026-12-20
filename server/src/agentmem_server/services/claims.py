@@ -22,6 +22,7 @@ from agentmem_server.domain.errors import ConflictError
 from agentmem_server.domain.models import AppliedChange, EntityRef, PredicateView
 from agentmem_server.domain.values import ScalarValue, entity_key, stable_lock_key, value_key
 from agentmem_server.resolver.rules import (
+    Action,
     Candidate,
     CloseVersion,
     Decision,
@@ -29,6 +30,7 @@ from agentmem_server.resolver.rules import (
     Insert,
     ObjectKey,
     Reinforce,
+    Reopen,
     ResolutionError,
     Retract,
     resolve,
@@ -167,7 +169,7 @@ def _cardinality_words(cardinality: Cardinality) -> str:
     return "single-valued" if cardinality is Cardinality.ONE else "many-valued"
 
 
-def _action_payload(action: Reinforce | Insert | CloseVersion | Retract) -> dict[str, Any]:
+def _action_payload(action: Action) -> dict[str, Any]:
     if isinstance(action, Reinforce):
         return {"type": "reinforce", "fact_id": str(action.fact_id)}
     if isinstance(action, CloseVersion):
@@ -179,6 +181,13 @@ def _action_payload(action: Reinforce | Insert | CloseVersion | Retract) -> dict
         }
     if isinstance(action, Retract):
         return {"type": "retract", "fact_id": str(action.fact_id)}
+    if isinstance(action, Reopen):
+        return {
+            "type": "reopen",
+            "fact_id": str(action.fact_id),
+            "valid_to": action.valid_to.isoformat() if action.valid_to else None,
+            "reason": action.reason.value if action.reason else None,
+        }
     return {
         "type": "insert",
         "status": action.status.value,
@@ -221,6 +230,16 @@ def _apply_actions(
             valid_to = row["valid_to"] if row is not None else None
             version = fact_store.new_version(
                 conn, action.fact_id, status=FactStatus.RETRACTED, valid_to=valid_to, end_reason=None, stamp=stamp
+            )
+            touched.extend([action.fact_id, version])
+        elif isinstance(action, Reopen):
+            version = fact_store.new_version(
+                conn,
+                action.fact_id,
+                status=FactStatus.ASSERTED,
+                valid_to=action.valid_to,
+                end_reason=action.reason,
+                stamp=stamp,
             )
             touched.extend([action.fact_id, version])
         else:

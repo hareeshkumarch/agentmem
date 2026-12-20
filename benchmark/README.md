@@ -115,7 +115,7 @@ Files: `latency-100k-pgvector-0.6.0-rounds.json`, `latency-100k-pgvector-0.8.1-r
 - When the extension is 0.8 or later, the vector channel now runs one query that joins the facts filter into the index scan, with `hnsw.iterative_scan = relaxed_order`, so the index keeps walking until 50 rows pass the filter. A short result (too few matching facts, or `AGENTMEM_RETRIEVAL_HNSW_MAX_SCAN_TUPLES` reached) falls back to the exact scan. On older versions the over-fetch rounds are unchanged.
 - The search window for iterative scans (`AGENTMEM_RETRIEVAL_HNSW_ITERATIVE_EF_SEARCH`, 800) was chosen by measurement. Counting the share of the vector step's 50 results that lie within the exact top 50's distance: 0.86 at 100, 0.88 at 400, 0.89 at 600, 0.91 at 800. The over-fetch rounds forced onto the index, as 0.6 runs them, score 0.89. At 1,000 the planner picks an exact scan again (1.0, 31 ms).
 - The losses are on questions that name a person ("where does Person 1234 live"). The hashing embedder puts names that differ only in their digits very close together, and an HNSW graph walks such clusters poorly. Those questions are answered by the entity channel, which is why end-to-end recall is the same: precision at 10 0.6953, recall 1.0, reciprocal rank 0.9793, first hit right 0.9612, with iterative scans on or off. A real embedding model would need its own measurement.
-- The drift suite scores 1,500 of 1,500 on 0.8.1.
+- The drift suite scored 1,500 of 1,500 on 0.8.1 (the 900-scenario set of that day).
 
 ### Recall (`recall.py`)
 
@@ -138,15 +138,15 @@ The overall numbers are identical. Per question, 6 of the "employer and hobbies"
 ## Drift evaluation (`drift.py`)
 
 ```bash
-uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-900.jsonl
-uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-900.jsonl --out benchmark/results/drift-900.json
+uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-1000.jsonl
+uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-1000.jsonl --out benchmark/results/drift-1000.json
 ```
 
 Each scenario is a list of events (`remember`, `correct`, `retract`, and `mark`, which notes the time) followed by questions with expected answers. The runner replays every scenario into one project, so the subjects compete with each other in search, then answers each question with a search filtered to the question's predicate and keeps asserted facts about the named subject. Any JSON-lines file in this format can be replayed.
 
 The baseline is a latest-write log: it keeps every write, answers single-valued questions with the most recently written value and multi-valued ones with every value ever written, and has no valid time, trust or retraction handling. It stands in for an append-only memory that ranks by recency.
 
-### Results (`drift-900.json`, 900 scenarios, 1,500 questions)
+### Results (`drift-1000.json`, 1,000 scenarios, 1,700 questions)
 
 | Question | agentmem | Latest-write baseline |
 |---|---|---|
@@ -164,6 +164,8 @@ The baseline is a latest-write log: it keeps every write, answers single-valued 
 | Past value inside that restated period | 100 / 100 | 100 / 100 |
 | Current value when an ending arrives before the value it ends | 100 / 100 | 0 / 100 |
 | Past value before that ending | 100 / 100 | 100 / 100 |
-| Overall | 1,500 / 1,500 | 700 / 1,500 |
+| Current value after a mistaken move is retracted | 100 / 100 | 0 / 100 |
+| Past value inside the retracted move's period | 100 / 100 | 0 / 100 |
+| Overall | 1,700 / 1,700 | 700 / 1,700 |
 
 These scenarios test the temporal, trust and retraction rules on structured writes. They do not test extraction from free text or semantic recall with a real embedding model, and a perfect score here says nothing about either. The suite also runs in CI on a smaller set (`tests/test_drift_eval.py`).

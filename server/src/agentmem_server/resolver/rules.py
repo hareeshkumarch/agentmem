@@ -68,7 +68,14 @@ class Retract:
     fact_id: UUID
 
 
-Action = Reinforce | Insert | CloseVersion | Retract
+@dataclass(frozen=True)
+class Reopen:
+    fact_id: UUID
+    valid_to: datetime | None
+    reason: EndReason | None
+
+
+Action = Reinforce | Insert | CloseVersion | Retract | Reopen
 
 
 @dataclass(frozen=True)
@@ -238,7 +245,15 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         return Decision(
             rule="backfill",
             explanation="the value is dated before the current one, so it is stored as history",
-            actions=(Insert(FactStatus.ASSERTED, instant, next_start, from_observed_time=from_observed),),
+            actions=(
+                Insert(
+                    FactStatus.ASSERTED,
+                    instant,
+                    next_start,
+                    from_observed_time=from_observed,
+                    end_reason=EndReason.SUPERSEDED,
+                ),
+            ),
         )
     if covering.valid_from is not None and covering.valid_from == instant:
         if candidate.outranks(covering) and candidate.trust > covering.trust:
@@ -247,7 +262,13 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
                 explanation="a more trusted source gives a different value for the same period",
                 actions=(
                     Retract(covering.id),
-                    Insert(FactStatus.ASSERTED, instant, covering.valid_to, from_observed_time=from_observed),
+                    Insert(
+                        FactStatus.ASSERTED,
+                        instant,
+                        covering.valid_to,
+                        from_observed_time=from_observed,
+                        end_reason=covering.end_reason,
+                    ),
                 ),
             )
         return _hold(
@@ -274,27 +295,24 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         if covering.valid_to is None
         else "the value changed inside an already closed period, so that period is split"
     )
+    end, reason = _end_after_replacing(covering, asserted, instant)
     return Decision(
         rule=rule,
         explanation=explanation,
         actions=(
             CloseVersion(covering.id, instant, EndReason.SUPERSEDED),
-            Insert(
-                FactStatus.ASSERTED,
-                instant,
-                _end_after_replacing(covering, asserted, instant),
-                from_observed_time=from_observed,
-            ),
+            Insert(FactStatus.ASSERTED, instant, end, from_observed_time=from_observed, end_reason=reason),
         ),
     )
 
 
 def _end_after_replacing(
     covering: ExistingFact, asserted: Sequence[ExistingFact], instant: datetime
-) -> datetime | None:
+) -> tuple[datetime | None, EndReason | None]:
     if covering.valid_to is None or covering.end_reason is EndReason.SUPERSEDED:
-        return covering.valid_to
-    return _next_start(asserted, instant)
+        return covering.valid_to, covering.end_reason
+    following = _next_start(asserted, instant)
+    return following, EndReason.SUPERSEDED if following is not None else None
 
 
 def _hold(
@@ -390,11 +408,58 @@ def _resolve_explicit_correction(
     if target is None:
         raise ResolutionError("the fact to correct is not a current belief")
     if candidate.object_key is None:
-        return Decision(rule="retract", explanation="the fact was never true", actions=(Retract(target.id),))
+        reopened = _reopened_by_retraction(target, cardinality, live)
+        explanation = "the fact was never true"
+        if reopened:
+            explanation += "; the value it had cut short holds again"
+        return Decision(rule="retract", explanation=explanation, actions=(Retract(target.id), *reopened))
     if target.status is FactStatus.ENDED:
         raise ResolutionError("a statement that something stopped being true can be retracted but not given a value")
     asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
     return _correction_actions(candidate, target, cardinality, asserted)
+
+
+def _reopened_by_retraction(
+    target: ExistingFact, cardinality: Cardinality, kept: Sequence[ExistingFact]
+) -> tuple[Reopen, ...]:
+    if target.valid_from is None:
+        return ()
+    if target.status is FactStatus.ENDED:
+        reasons = {EndReason.NEGATED}
+    elif target.status is FactStatus.ASSERTED and cardinality is Cardinality.ONE:
+        reasons = {EndReason.SUPERSEDED, EndReason.RESTATED}
+    else:
+        return ()
+    others = [fact for fact in kept if fact.id != target.id]
+    asserted = [fact for fact in others if fact.status is FactStatus.ASSERTED]
+    endings = [fact for fact in others if fact.status is FactStatus.ENDED]
+    rivals = asserted if cardinality is Cardinality.ONE else []
+    return tuple(
+        _reopen(fact, rivals, endings)
+        for fact in asserted
+        if fact.valid_to == target.valid_from
+        and fact.end_reason in reasons
+        and (target.status is not FactStatus.ENDED or fact.object_key == target.object_key)
+    )
+
+
+def _reopen(fact: ExistingFact, rivals: Sequence[ExistingFact], endings: Sequence[ExistingFact]) -> Reopen:
+    def after(instant: datetime | None) -> bool:
+        return instant is not None and (fact.valid_from is None or instant > fact.valid_from)
+
+    limits = [(rival.valid_from, EndReason.SUPERSEDED) for rival in rivals if rival.id != fact.id]
+    limits += [(ending.valid_from, EndReason.NEGATED) for ending in endings if ending.object_key == fact.object_key]
+    bounded = [(instant, reason) for instant, reason in limits if instant is not None and after(instant)]
+    if not bounded:
+        return Reopen(fact.id, None, None)
+    end, reason = min(bounded, key=lambda limit: limit[0])
+    return Reopen(fact.id, end, reason)
+
+
+def _end_reason(target: ExistingFact, end: datetime | None) -> EndReason | None:
+    if end is None:
+        return None
+    return target.end_reason if end == target.valid_to else EndReason.SUPERSEDED
 
 
 def _correction_actions(
@@ -433,5 +498,8 @@ def _correction_actions(
     return Decision(
         rule="correct",
         explanation="the wrong fact was retracted and replaced for the same period",
-        actions=(Retract(target.id), Insert(FactStatus.ASSERTED, start, end, from_observed_time=False)),
+        actions=(
+            Retract(target.id),
+            Insert(FactStatus.ASSERTED, start, end, from_observed_time=False, end_reason=_end_reason(target, end)),
+        ),
     )

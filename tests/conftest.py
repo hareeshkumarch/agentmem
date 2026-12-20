@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import psycopg
 import pytest
@@ -28,8 +29,8 @@ def _database_url(name: str) -> str:
     return f"{base}/{name}"
 
 
-@pytest.fixture(scope="session")
-def database_url() -> Iterator[str]:
+@contextmanager
+def _fresh_database() -> Iterator[str]:
     name = "agentmem_test_" + uuid.uuid4().hex[:12]
     with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
         admin.execute(f'CREATE DATABASE "{name}"')
@@ -37,9 +38,36 @@ def database_url() -> Iterator[str]:
     conn = connect(url, vectors=False)
     migrate(conn)
     conn.close()
-    yield url
-    with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-        admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+    try:
+        yield url
+    finally:
+        with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
+            admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+
+
+@contextmanager
+def _runtime_for(url: str) -> Iterator[Runtime]:
+    settings = make_settings(url)
+    db = Database(settings)
+    db.open()
+    built = Runtime(
+        db=db,
+        settings=settings,
+        embedder=build_embedder(settings.embedding),
+        extractor=None,
+        counter=build_counter(settings.retrieval.token_counter),
+    )
+    try:
+        build_vector_index(built)
+        yield built
+    finally:
+        db.close()
+
+
+@pytest.fixture(scope="session")
+def database_url() -> Iterator[str]:
+    with _fresh_database() as url:
+        yield url
 
 
 def make_settings(database_url: str, **overrides: object) -> Settings:
@@ -54,19 +82,14 @@ def make_settings(database_url: str, **overrides: object) -> Settings:
 
 @pytest.fixture(scope="session")
 def runtime(database_url: str) -> Iterator[Runtime]:
-    settings = make_settings(database_url)
-    db = Database(settings)
-    db.open()
-    shared = Runtime(
-        db=db,
-        settings=settings,
-        embedder=build_embedder(settings.embedding),
-        extractor=None,
-        counter=build_counter(settings.retrieval.token_counter),
-    )
-    build_vector_index(shared)
-    yield shared
-    db.close()
+    with _runtime_for(database_url) as shared:
+        yield shared
+
+
+@pytest.fixture
+def isolated_runtime() -> Iterator[Runtime]:
+    with _fresh_database() as url, _runtime_for(url) as alone:
+        yield alone
 
 
 @pytest.fixture

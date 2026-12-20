@@ -163,6 +163,21 @@ def early_ending(rng: random.Random, subject: str) -> Scenario:
     }
 
 
+def mistaken_move(rng: random.Random, subject: str) -> Scenario:
+    home, mistake = rng.sample(CITIES, 2)
+    return {
+        "events": [
+            {"op": "remember", "fact": fact(subject, "lives_in", home, "one", valid_from=day(0))},
+            {"op": "remember", "key": "move", "fact": fact(subject, "lives_in", mistake, "one", valid_from=day(30))},
+            {"op": "retract", "target": "move", "retraction": {"reason": "said by mistake"}},
+        ],
+        "questions": [
+            question(subject, "lives_in", f"where does {subject} live", [home]),
+            question(subject, "lives_in", f"where did {subject} live", [home], as_of=day(45)),
+        ],
+    }
+
+
 KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "moves": moves,
     "late_news": late_news,
@@ -173,6 +188,7 @@ KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "known_at": known_at,
     "restated_late_news": restated_late_news,
     "early_ending": early_ending,
+    "mistaken_move": mistaken_move,
 }
 
 

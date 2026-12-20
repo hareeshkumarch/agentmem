@@ -5,22 +5,23 @@ import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import httpx
 from agentmem import AsyncMemory
 from agentmem import calls as agentmem_calls
 from agentmem.calls import Call
-from agentmem.models import EraseReport, Fact, FactHistory, WriteResult
+from agentmem.models import ChangePage, EraseReport, Fact, FactHistory, Job, WriteResult
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 INSTRUCTIONS = (
-    "Long-term memory for this user. Search memory before answering questions about the user, their work or their "
-    "past decisions. Save durable facts the user states with memory_remember. When the user says a stored fact is "
-    "wrong, use memory_correct. Only call memory_forget when the user explicitly asks you to forget something."
+    "Long-term memory for this user. Load memory_context, or use memory_search, before answering questions about "
+    "the user, their work or their past decisions. Save durable facts the user states with memory_remember. When "
+    "the user says a stored fact is wrong, use memory_correct, or memory_retract when there is no right value. Only "
+    "call memory_forget when the user explicitly asks you to forget something."
 )
 
 
@@ -80,6 +81,36 @@ class ForgetOut(BaseModel):
     erasure_id: UUID
 
 
+class ContextOut(BaseModel):
+    text: str
+    tokens: int
+    facts: list[FactOut]
+    omitted: int
+
+
+class ChangeOut(BaseModel):
+    seq: int
+    kind: str
+    rule: str
+    actor: str
+    at: datetime
+    fact_ids: list[UUID]
+
+
+class ChangesOut(BaseModel):
+    changes: list[ChangeOut]
+    cursor: str
+    more: bool
+
+
+class JobOut(BaseModel):
+    id: UUID
+    status: str
+    attempts: int
+    error: str | None
+    result: WriteOut | None
+
+
 class HistoryOut(BaseModel):
     versions: list[FactOut]
     rules: list[str]
@@ -96,6 +127,16 @@ def _fact(fact: Fact) -> FactOut:
         status=fact.display_status,
         valid_from=fact.valid_from,
         valid_to=fact.valid_to,
+    )
+
+
+def _job(job: Job) -> JobOut:
+    return JobOut(
+        id=job.id,
+        status=job.status,
+        attempts=job.attempts,
+        error=job.error,
+        result=_write(WriteResult.model_validate(job.result)) if job.result is not None else None,
     )
 
 
@@ -137,6 +178,9 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
             http_client=http_client,
         )
 
+    def scope() -> agentmem_calls.Scope:
+        return agentmem_calls.Scope(settings.user, settings.agent, settings.session)
+
     async def send(ctx: Context, call: Call) -> Any:
         run_id, step = tracker.next_step(ctx)
         client = memory()
@@ -153,8 +197,7 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
         as_of: Annotated[datetime | None, Field(description="ISO 8601 time to answer as of, with timezone")] = None,
         limit: Annotated[int, Field(ge=1, le=50)] = 10,
     ) -> SearchOut:
-        scope = agentmem_calls.Scope(settings.user, settings.agent, settings.session)
-        result = await send(ctx, agentmem_calls.search(scope, query, as_of, None, False, limit))
+        result = await send(ctx, agentmem_calls.search(scope(), query, as_of, None, False, limit))
         return SearchOut(facts=[_fact(hit.fact) for hit in result.hits])
 
     @server.tool(description="Save something durable the user said or a decision that was made.")
@@ -163,9 +206,8 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
         ctx: Context,
         author: Annotated[str | None, Field(description="Who said it, when known")] = None,
     ) -> WriteOut:
-        scope = agentmem_calls.Scope(settings.user, settings.agent, settings.session)
         result: WriteResult = await send(
-            ctx, agentmem_calls.ingest(scope, text, "user_message", author, None, None, True)
+            ctx, agentmem_calls.ingest(scope(), text, "user_message", author, None, None, True)
         )
         return _write(result)
 
@@ -178,7 +220,6 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
             bool, Field(description="True when the value names a person, place or thing")
         ] = True,
     ) -> WriteOut:
-        scope = agentmem_calls.Scope(settings.user, settings.agent, settings.session)
         body = {
             "object": agentmem_calls.object_body(
                 correct_value if value_is_entity else None,
@@ -188,7 +229,7 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
                 None,
             )
         }
-        result: WriteResult = await send(ctx, agentmem_calls.correct(scope, fact_id, body))
+        result: WriteResult = await send(ctx, agentmem_calls.correct(scope(), fact_id, body))
         return _write(result)
 
     @server.tool(
@@ -203,10 +244,9 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
     ) -> ForgetOut:
         if (fact_id is None) == (text is None):
             raise ToolError("give exactly one of fact_id or text")
-        scope = agentmem_calls.Scope(settings.user, settings.agent, settings.session)
         target = "fact" if fact_id is not None else "text"
         ids = {"fact_id": str(fact_id) if fact_id else None, "text": text}
-        report: EraseReport = await send(ctx, agentmem_calls.erase(scope, target, ids, reason, preview=False))
+        report: EraseReport = await send(ctx, agentmem_calls.erase(scope(), target, ids, reason, preview=False))
         return ForgetOut(
             verified=report.verified,
             deleted=report.deleted,
@@ -216,10 +256,124 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
             erasure_id=report.erasure_id,
         )
 
+    @server.tool(
+        description="Get a compact block of what memory holds that is relevant to a task, sized to a token budget, "
+        "with dates and recent changes. Use it to load context before answering."
+    )
+    async def memory_context(
+        query: Annotated[str, Field(description="The task or question to load memory for")],
+        ctx: Context,
+        token_budget: Annotated[int, Field(ge=50, le=20_000, description="Largest block size in tokens")] = 800,
+        as_of: Annotated[datetime | None, Field(description="ISO 8601 time to answer as of, with timezone")] = None,
+    ) -> ContextOut:
+        result = await send(ctx, agentmem_calls.context(scope(), query, token_budget, as_of, None, None))
+        return ContextOut(
+            text=result.text,
+            tokens=result.tokens,
+            facts=[_fact(fact) for fact in result.facts],
+            omitted=result.omitted,
+        )
+
+    @server.tool(
+        description="Save one structured fact directly, without extraction: a subject, a predicate in snake_case "
+        "and either a named thing (entity) or a plain value."
+    )
+    async def memory_remember_fact(
+        subject: Annotated[str, Field(description="Who or what the fact is about")],
+        predicate: Annotated[str, Field(description="The attribute, for example lives_in or prefers_drink")],
+        ctx: Context,
+        entity: Annotated[str | None, Field(description="A person, place or thing as the value")] = None,
+        value: Annotated[str | None, Field(description="A plain value such as a number or phrase")] = None,
+        cardinality: Annotated[
+            str | None, Field(description="one or many; needed the first time a predicate is used")
+        ] = None,
+        valid_from: Annotated[datetime | None, Field(description="When it became true, with timezone")] = None,
+    ) -> WriteOut:
+        if (entity is None) == (value is None):
+            raise ToolError("give exactly one of entity or value")
+        body: dict[str, Any] = {
+            "subject": subject,
+            "predicate": predicate,
+            "object": agentmem_calls.object_body(entity, None, value, None, None),
+            "source_kind": "agent_message",
+        }
+        if cardinality is not None:
+            body["cardinality"] = cardinality
+        if valid_from is not None:
+            body["valid_from"] = valid_from.isoformat()
+        result: WriteResult = await send(ctx, agentmem_calls.remember_fact(scope(), body))
+        return _write(result)
+
+    @server.tool(
+        description="Mark a stored fact as never true, keeping its history. Use it when the user says a fact was "
+        "wrong and gives no replacement; use memory_forget only when they ask for it to be erased."
+    )
+    async def memory_retract(
+        fact_id: Annotated[UUID, Field(description="A fact id from memory_search")],
+        ctx: Context,
+        reason: str = "",
+    ) -> WriteOut:
+        result: WriteResult = await send(ctx, agentmem_calls.retract(scope(), fact_id, reason, None))
+        return _write(result)
+
+    @server.tool(
+        description="Share a fact from this agent's or session's memory with a wider scope, so other agents for "
+        "the same user (to='user') or the whole project (to='project') can read it."
+    )
+    async def memory_publish(
+        fact_id: Annotated[UUID, Field(description="A fact id from memory_search")],
+        to: Annotated[Literal["user", "project"], Field(description="Where to share it")],
+        ctx: Context,
+    ) -> WriteOut:
+        result: WriteResult = await send(ctx, agentmem_calls.publish(scope(), fact_id, to))
+        return _write(result)
+
+    @server.tool(
+        description="List what changed in memory since a cursor from an earlier call; leave since empty to start "
+        "from the beginning. Pass the returned cursor next time."
+    )
+    async def memory_changes(
+        ctx: Context,
+        since: Annotated[str | None, Field(description="The cursor an earlier call returned")] = None,
+        limit: Annotated[int, Field(ge=1, le=500)] = 100,
+    ) -> ChangesOut:
+        page: ChangePage = await send(ctx, agentmem_calls.changes(scope(), since, limit))
+        return ChangesOut(
+            changes=[
+                ChangeOut(
+                    seq=change.seq,
+                    kind=change.kind,
+                    rule=change.rule,
+                    actor=change.actor,
+                    at=change.at,
+                    fact_ids=change.fact_ids,
+                )
+                for change in page.changes
+            ],
+            cursor=page.cursor,
+            more=page.more,
+        )
+
+    @server.tool(
+        description="Save what the user said in the background and return at once; check on it with "
+        "memory_job. Use it for long text."
+    )
+    async def memory_remember_later(
+        text: Annotated[str, Field(description="The user's words or the decision")],
+        ctx: Context,
+        author: Annotated[str | None, Field(description="Who said it, when known")] = None,
+    ) -> JobOut:
+        job: Job = await send(ctx, agentmem_calls.ingest_later(scope(), text, "user_message", author, None, None, True))
+        return _job(job)
+
+    @server.tool(description="Check a background save started with memory_remember_later.")
+    async def memory_job(job_id: UUID, ctx: Context) -> JobOut:
+        job: Job = await send(ctx, agentmem_calls.job(job_id))
+        return _job(job)
+
     @server.tool(description="Show how a stored fact changed over time and where each version came from.")
     async def memory_history(fact_id: UUID, ctx: Context) -> HistoryOut:
-        scope = agentmem_calls.Scope(settings.user, settings.agent, settings.session)
-        history: FactHistory = await send(ctx, agentmem_calls.history(scope, fact_id))
+        history: FactHistory = await send(ctx, agentmem_calls.history(scope(), fact_id))
         return HistoryOut(
             versions=[_fact(fact) for fact in history.versions],
             rules=[operation.rule for operation in history.operations],

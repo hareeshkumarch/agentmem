@@ -213,6 +213,22 @@ def retracted_statement(rng: random.Random, subject: str) -> Scenario:
     }
 
 
+def many_taken_up_again(rng: random.Random, subject: str) -> Scenario:
+    kept, other = rng.sample(HOBBIES, 2)
+    return {
+        "events": [
+            {"op": "remember", "fact": fact(subject, "enjoys", kept, "many", valid_from=day(0))},
+            {"op": "remember", "fact": fact(subject, "enjoys", other, "many", valid_from=day(0))},
+            {"op": "remember", "fact": fact(subject, "enjoys", kept, "many", valid_from=day(30))},
+            {"op": "remember", "fact": fact(subject, "enjoys", kept, "many", valid_from=day(15), negate=True)},
+        ],
+        "questions": [
+            question(subject, "enjoys", f"what does {subject} enjoy", sorted([kept, other])),
+            question(subject, "enjoys", f"what did {subject} enjoy", [other], as_of=day(20)),
+        ],
+    }
+
+
 KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "moves": moves,
     "late_news": late_news,
@@ -226,6 +242,7 @@ KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "mistaken_move": mistaken_move,
     "late_trusted": late_trusted,
     "retracted_statement": retracted_statement,
+    "many_taken_up_again": many_taken_up_again,
 }
 
 

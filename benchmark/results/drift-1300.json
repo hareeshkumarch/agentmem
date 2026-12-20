@@ -1,15 +1,15 @@
 {
-  "scenarios_file": "benchmark/scenarios/drift-1200.jsonl",
-  "scenarios": 1200,
-  "questions": 2100,
+  "scenarios_file": "benchmark/scenarios/drift-1300.jsonl",
+  "scenarios": 1300,
+  "questions": 2300,
   "k": 10,
   "embedder": "hashing:char3-4-5:d512",
   "baseline": "every write appended to a log; answers take the most recently written value for single-valued predicates and every value ever written for multi-valued ones; no valid time, trust or retraction handling",
   "results": {
     "agentmem": {
       "overall": {
-        "right": 2100,
-        "total": 2100,
+        "right": 2300,
+        "total": 2300,
         "accuracy": 1.0
       },
       "by_question": {
@@ -132,14 +132,26 @@
           "total": 100,
           "accuracy": 1.0,
           "examples_missed": []
+        },
+        "many_taken_up_again": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "many_taken_up_again:as_of": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
         }
       }
     },
     "latest_write_baseline": {
       "overall": {
-        "right": 1000,
-        "total": 2100,
-        "accuracy": 0.4762
+        "right": 1100,
+        "total": 2300,
+        "accuracy": 0.4783
       },
       "by_question": {
         "moves": {
@@ -749,6 +761,74 @@
               "expected": [],
               "got": [
                 "Stark Labs"
+              ]
+            }
+          ]
+        },
+        "many_taken_up_again": {
+          "right": 100,
+          "total": 100,
+          "accuracy": 1.0,
+          "examples_missed": []
+        },
+        "many_taken_up_again:as_of": {
+          "right": 0,
+          "total": 100,
+          "accuracy": 0.0,
+          "examples_missed": [
+            {
+              "scenario": "many_taken_up_again-1200",
+              "query": "what did Asha Rao 1200 enjoy",
+              "expected": [
+                "poetry"
+              ],
+              "got": [
+                "poetry",
+                "sailing"
+              ]
+            },
+            {
+              "scenario": "many_taken_up_again-1201",
+              "query": "what did Ben Rao 1201 enjoy",
+              "expected": [
+                "pottery"
+              ],
+              "got": [
+                "pottery",
+                "sailing"
+              ]
+            },
+            {
+              "scenario": "many_taken_up_again-1202",
+              "query": "what did Chen Rao 1202 enjoy",
+              "expected": [
+                "climbing"
+              ],
+              "got": [
+                "climbing",
+                "sailing"
+              ]
+            },
+            {
+              "scenario": "many_taken_up_again-1203",
+              "query": "what did Dara Rao 1203 enjoy",
+              "expected": [
+                "sailing"
+              ],
+              "got": [
+                "cycling",
+                "sailing"
+              ]
+            },
+            {
+              "scenario": "many_taken_up_again-1204",
+              "query": "what did Eli Rao 1204 enjoy",
+              "expected": [
+                "sailing"
+              ],
+              "got": [
+                "chess",
+                "sailing"
               ]
             }
           ]

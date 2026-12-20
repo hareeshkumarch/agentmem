@@ -118,6 +118,25 @@ def test_a_stated_value_is_not_contested_by_an_earlier_inferred_one() -> None:
     )
 
 
+def test_many_valued_restatement_keeps_its_later_date() -> None:
+    held = fact("chess", start=T0)
+    decision = resolve(cand("chess", start=T1), Cardinality.MANY, [held])
+    assert decision.rule == "restate"
+    assert decision.actions == (
+        CloseVersion(held.id, T1, EndReason.RESTATED),
+        Insert(FactStatus.ASSERTED, T1, None, from_observed_time=False),
+    )
+
+
+def test_many_valued_earlier_date_for_a_stored_value_ends_where_it_starts() -> None:
+    held = fact("chess", start=T1)
+    decision = resolve(cand("chess", start=T0), Cardinality.MANY, [held])
+    assert decision.rule == "backfill"
+    assert decision.actions == (
+        Insert(FactStatus.ASSERTED, T0, T1, from_observed_time=False, end_reason=EndReason.RESTATED),
+    )
+
+
 def test_hold_when_less_trusted() -> None:
     current = fact("pune", start=T0, trust=3)
     decision = resolve(cand("hyd", start=T2, trust=1), Cardinality.ONE, [current])

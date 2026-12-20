@@ -201,12 +201,42 @@ def _bounded_by_endings(decision: Decision, key: ObjectKey, endings: Sequence[Ex
 def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision:
     asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
     same = _matching_row(asserted, candidate.object_key, candidate.valid_from)
+    if same is not None and candidate.valid_from is not None and _starts_later(candidate.valid_from, same):
+        return _restate(same, candidate.valid_from)
     if same is not None:
         return _reinforce(same, candidate, "reinforce", "the same value is already current")
+    if candidate.valid_from is not None:
+        start = candidate.valid_from
+        later = [
+            fact.valid_from
+            for fact in asserted
+            if fact.object_key == candidate.object_key and fact.valid_from is not None and fact.valid_from > start
+        ]
+        if later:
+            return Decision(
+                rule="backfill",
+                explanation="the same value is already stored from a later date, so this period ends where it starts",
+                actions=(
+                    Insert(
+                        FactStatus.ASSERTED, start, min(later), from_observed_time=False, end_reason=EndReason.RESTATED
+                    ),
+                ),
+            )
     return Decision(
         rule="add",
         explanation="many-valued predicate: the new value is stored alongside the others",
         actions=(Insert(FactStatus.ASSERTED, candidate.valid_from, None, from_observed_time=False),),
+    )
+
+
+def _restate(same: ExistingFact, start: datetime) -> Decision:
+    return Decision(
+        rule="restate",
+        explanation="the same value was stated again from a later date, so that date starts its own period",
+        actions=(
+            CloseVersion(same.id, start, EndReason.RESTATED),
+            Insert(FactStatus.ASSERTED, start, same.valid_to, from_observed_time=False, end_reason=same.end_reason),
+        ),
     )
 
 
@@ -215,20 +245,7 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
     contested = [fact for fact in live if fact.status is FactStatus.CONTESTED]
     same = _matching_row(asserted, candidate.object_key, candidate.valid_from)
     if same is not None and candidate.valid_from is not None and _starts_later(candidate.valid_from, same):
-        return Decision(
-            rule="restate",
-            explanation="the same value was stated again from a later date, so that date starts its own period",
-            actions=(
-                CloseVersion(same.id, candidate.valid_from, EndReason.RESTATED),
-                Insert(
-                    FactStatus.ASSERTED,
-                    candidate.valid_from,
-                    same.valid_to,
-                    from_observed_time=False,
-                    end_reason=same.end_reason,
-                ),
-            ),
-        )
+        return _restate(same, candidate.valid_from)
     if same is not None:
         return _reinforce(same, candidate, "reinforce", "the same value is already current")
     if not asserted:
@@ -458,13 +475,24 @@ def _reopened_by_retraction(
     asserted = [fact for fact in others if fact.status is FactStatus.ASSERTED]
     endings = [fact for fact in others if fact.status is FactStatus.ENDED]
     if target.status is FactStatus.ENDED:
-        rivals = asserted if cardinality is Cardinality.ONE else []
+        if cardinality is Cardinality.ONE:
+            rivals, reason = list(asserted), EndReason.SUPERSEDED
+        else:
+            rivals = [fact for fact in asserted if fact.object_key == target.object_key]
+            reason = EndReason.RESTATED
         return tuple(
-            _reopen(fact, rivals, endings)
+            _reopen(fact, rivals, endings, reason)
             for fact in asserted
             if fact.valid_to == target.valid_from
             and fact.end_reason is EndReason.NEGATED
             and fact.object_key == target.object_key
+        )
+    if target.status is FactStatus.ASSERTED and cardinality is Cardinality.MANY:
+        same = [fact for fact in asserted if fact.object_key == target.object_key]
+        return tuple(
+            _reopen(fact, same, endings, EndReason.RESTATED)
+            for fact in same
+            if fact.valid_to == target.valid_from and fact.end_reason is EndReason.RESTATED
         )
     if target.status is not FactStatus.ASSERTED or cardinality is not Cardinality.ONE:
         return ()
@@ -541,11 +569,16 @@ def _takes_over(fact: ExistingFact, holder: ExistingFact) -> bool:
     return fact.trust >= holder.trust
 
 
-def _reopen(fact: ExistingFact, rivals: Sequence[ExistingFact], endings: Sequence[ExistingFact]) -> Reopen:
+def _reopen(
+    fact: ExistingFact,
+    rivals: Sequence[ExistingFact],
+    endings: Sequence[ExistingFact],
+    rival_reason: EndReason = EndReason.SUPERSEDED,
+) -> Reopen:
     def after(instant: datetime | None) -> bool:
         return instant is not None and (fact.valid_from is None or instant > fact.valid_from)
 
-    limits = [(rival.valid_from, EndReason.SUPERSEDED) for rival in rivals if rival.id != fact.id]
+    limits = [(rival.valid_from, rival_reason) for rival in rivals if rival.id != fact.id]
     limits += [(ending.valid_from, EndReason.NEGATED) for ending in endings if ending.object_key == fact.object_key]
     bounded = [(instant, reason) for instant, reason in limits if instant is not None and after(instant)]
     if not bounded:

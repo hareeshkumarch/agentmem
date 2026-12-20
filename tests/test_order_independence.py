@@ -248,3 +248,75 @@ def test_retracting_under_mixed_trust_matches_the_timeline_without_that_claim(ru
         for probe in probes
     ]
     assert held == [trusted_at(runtime, remaining, probe) for probe in probes], (arrival, retracted)
+
+
+def many_at(claims: list[tuple[int, str, bool]], day: float) -> list[str]:
+    values = {value for _, value, _ in claims}
+    return sorted(
+        value for value in values if modelled_at([claim for claim in claims if claim[1] == value], day) == [value]
+    )
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(claims=claims_with_endings, order=st.randoms(use_true_random=False))
+def test_many_valued_values_and_endings_match_a_reference_timeline(runtime, claims, order):
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    arrival = list(claims)
+    order.shuffle(arrival)
+    for day, value, ended in arrival:
+        remember(
+            runtime,
+            project,
+            "hobby",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.MANY,
+            negate=ended,
+        )
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "hobby", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+    assert held == [many_at(claims, probe) for probe in probes], arrival
+
+
+@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(claims=claims_with_endings, order=st.randoms(use_true_random=False), pick=st.integers(min_value=0, max_value=10))
+def test_many_valued_retraction_matches_the_timeline_without_that_claim(runtime, claims, order, pick):
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    arrival = list(claims)
+    order.shuffle(arrival)
+    stored = {}
+    for day, value, ended in arrival:
+        result = remember(
+            runtime,
+            project,
+            "hobby",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.MANY,
+            negate=ended,
+        )
+        stored[(day, value, ended)] = result.changes[0].result_fact_id
+    retracted = claims[pick % len(claims)]
+    if stored[retracted] is None:
+        return
+    WriteService(runtime).retract(project, USER, stored[retracted], RetractionInput(), WriteContext())
+    remaining = [claim for claim in claims if claim != retracted]
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    held = [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "hobby", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+    assert held == [many_at(remaining, probe) for probe in probes], (arrival, retracted)

@@ -167,17 +167,17 @@ The overall numbers are identical. Per question, 6 of the "employer and hobbies"
 ## Drift evaluation (`drift.py`)
 
 ```bash
-uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-1200.jsonl
-uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-1200.jsonl --out benchmark/results/drift-1200.json
+uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-1300.jsonl
+uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-1300.jsonl --out benchmark/results/drift-1300.json
 ```
 
 Each scenario is a list of events (`remember`, `correct`, `retract`, and `mark`, which notes the time) followed by questions with expected answers. The runner replays every scenario into one project, so the subjects compete with each other in search, then answers each question with a search filtered to the question's predicate and keeps asserted facts about the named subject. Any JSON-lines file in this format can be replayed.
 
-The last three kinds were added after property tests found the bugs they cover. Before the fixes, agentmem answered 0 of 200 on the first two and 100 of 200 on the third: a retracted move left no value at all, an agent's later guess that arrived first stayed current after the user's earlier statement arrived, and retracting the user's statement left the agent's guess contested instead of current. The baseline gets some of these right only because the value it needs is also the last write.
+The last four kinds were added after property tests found the bugs they cover. Before the fixes, agentmem answered 0 of 200 on the first two and 100 of 200 on the last two: a retracted move left no value at all, an agent's later guess that arrived first stayed current after the user's earlier statement arrived, retracting the user's statement left the agent's guess contested instead of current, and a multi-valued value stated again later lost that date, so an earlier stop that arrived last removed it. The baseline gets some of these right only because the value it needs is also the last write.
 
 The baseline is a latest-write log: it keeps every write, answers single-valued questions with the most recently written value and multi-valued ones with every value ever written, and has no valid time, trust or retraction handling. It stands in for an append-only memory that ranks by recency.
 
-### Results (`drift-1200.json`, 1,200 scenarios, 2,100 questions)
+### Results (`drift-1300.json`, 1,300 scenarios, 2,300 questions)
 
 | Question | agentmem | Latest-write baseline |
 |---|---|---|
@@ -201,6 +201,8 @@ The baseline is a latest-write log: it keeps every write, answers single-valued 
 | Past value inside that guess's period | 100 / 100 | 100 / 100 |
 | Current value after the user's statement is retracted and an agent's later guess remains | 100 / 100 | 100 / 100 |
 | Past value before that guess started | 100 / 100 | 0 / 100 |
-| Overall | 2,100 / 2,100 | 1,000 / 2,100 |
+| Multi-valued: current values when a hobby is taken up again and the earlier stop arrives last | 100 / 100 | 100 / 100 |
+| Multi-valued: values during that stop | 100 / 100 | 0 / 100 |
+| Overall | 2,300 / 2,300 | 1,100 / 2,300 |
 
 These scenarios test the temporal, trust and retraction rules on structured writes. They do not test extraction from free text or semantic recall with a real embedding model, and a perfect score here says nothing about either. The suite also runs in CI on a smaller set (`tests/test_drift_eval.py`).

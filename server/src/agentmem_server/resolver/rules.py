@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Hashable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from uuid import UUID
 
@@ -20,6 +20,7 @@ class ExistingFact:
     valid_from: datetime | None
     valid_to: datetime | None
     inferred: bool = False
+    end_reason: EndReason | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +53,7 @@ class Insert:
     valid_from: datetime | None
     valid_to: datetime | None
     from_observed_time: bool
+    end_reason: EndReason | None = None
 
 
 @dataclass(frozen=True)
@@ -138,20 +140,47 @@ def _reinforce(fact: ExistingFact, candidate: Candidate, rule: str, explanation:
 
 
 def resolve(candidate: Candidate, cardinality: Cardinality, current: Sequence[ExistingFact]) -> Decision:
-    live = [fact for fact in current if fact.status is not FactStatus.RETRACTED]
+    kept = [fact for fact in current if fact.status is not FactStatus.RETRACTED]
+    endings = [fact for fact in kept if fact.status is FactStatus.ENDED]
+    live = [fact for fact in kept if fact.status is not FactStatus.ENDED]
     if candidate.target_fact_id is not None:
-        return _resolve_explicit_correction(candidate, cardinality, live)
+        return _resolve_explicit_correction(candidate, cardinality, kept)
     if candidate.polarity is Polarity.NEGATE:
-        return _resolve_negation(candidate, cardinality, live)
+        return _resolve_negation(candidate, cardinality, live, endings)
     if candidate.object_key is None:
         raise ResolutionError("an asserted claim needs an object")
     if candidate.replaces_key is not None:
         corrected = _resolve_value_correction(candidate, cardinality, live)
         if corrected is not None:
             return corrected
-    if cardinality is Cardinality.MANY:
-        return _resolve_many(candidate, live)
-    return _resolve_one(candidate, live)
+    if any(ending.object_key == candidate.object_key for ending in endings) and candidate.valid_from is None:
+        candidate = replace(candidate, valid_from=candidate.observed_at)
+    decision = _resolve_many(candidate, live) if cardinality is Cardinality.MANY else _resolve_one(candidate, live)
+    return _bounded_by_endings(decision, candidate.object_key, endings)
+
+
+def _bounded_by_endings(decision: Decision, key: ObjectKey, endings: Sequence[ExistingFact]) -> Decision:
+    stops = [ending.valid_from for ending in endings if ending.object_key == key and ending.valid_from is not None]
+    if not stops:
+        return decision
+    actions: list[Action] = []
+    bounded = False
+    for action in decision.actions:
+        if isinstance(action, Insert) and action.status is FactStatus.ASSERTED and action.valid_from is not None:
+            start = action.valid_from
+            later = [stop for stop in stops if stop > start and (action.valid_to is None or stop < action.valid_to)]
+            if later:
+                actions.append(replace(action, valid_to=min(later), end_reason=EndReason.NEGATED))
+                bounded = True
+                continue
+        actions.append(action)
+    if not bounded:
+        return decision
+    return Decision(
+        rule=decision.rule,
+        explanation=decision.explanation + "; it ends where a stored statement says it stopped being true",
+        actions=tuple(actions),
+    )
 
 
 def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision:
@@ -176,7 +205,13 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
             explanation="the same value was stated again from a later date, so that date starts its own period",
             actions=(
                 CloseVersion(same.id, candidate.valid_from, EndReason.RESTATED),
-                Insert(FactStatus.ASSERTED, candidate.valid_from, same.valid_to, from_observed_time=False),
+                Insert(
+                    FactStatus.ASSERTED,
+                    candidate.valid_from,
+                    same.valid_to,
+                    from_observed_time=False,
+                    end_reason=same.end_reason,
+                ),
             ),
         )
     if same is not None:
@@ -244,9 +279,22 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         explanation=explanation,
         actions=(
             CloseVersion(covering.id, instant, EndReason.SUPERSEDED),
-            Insert(FactStatus.ASSERTED, instant, covering.valid_to, from_observed_time=from_observed),
+            Insert(
+                FactStatus.ASSERTED,
+                instant,
+                _end_after_replacing(covering, asserted, instant),
+                from_observed_time=from_observed,
+            ),
         ),
     )
+
+
+def _end_after_replacing(
+    covering: ExistingFact, asserted: Sequence[ExistingFact], instant: datetime
+) -> datetime | None:
+    if covering.valid_to is None or covering.end_reason is EndReason.SUPERSEDED:
+        return covering.valid_to
+    return _next_start(asserted, instant)
 
 
 def _hold(
@@ -267,19 +315,40 @@ def _hold(
     )
 
 
-def _resolve_negation(candidate: Candidate, cardinality: Cardinality, live: Sequence[ExistingFact]) -> Decision:
+def _resolve_negation(
+    candidate: Candidate, cardinality: Cardinality, live: Sequence[ExistingFact], endings: Sequence[ExistingFact]
+) -> Decision:
     instant = candidate.valid_from if candidate.valid_from is not None else candidate.observed_at
+    record: tuple[Action, ...] = ()
+    if candidate.object_key is not None:
+        known = next(
+            (
+                ending
+                for ending in endings
+                if ending.object_key == candidate.object_key and ending.valid_from == instant
+            ),
+            None,
+        )
+        record = (
+            (Reinforce(known.id, combine_confidence(known.confidence, candidate.confidence)),)
+            if known is not None
+            else (Insert(FactStatus.ENDED, instant, None, from_observed_time=candidate.valid_from is None),)
+        )
     asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
     targets = [
         fact
         for fact in asserted
-        if (covers(fact, instant) or _starts_open_after(fact, instant))
+        if (covers(fact, instant) or (candidate.valid_from is None and _starts_open_after(fact, instant)))
         and (candidate.object_key is None or fact.object_key == candidate.object_key)
     ]
     if cardinality is Cardinality.ONE and candidate.object_key is None:
         targets = targets[:1]
     if not targets:
-        return Decision(rule="negate_unmatched", explanation="nothing current matches the negated claim")
+        return Decision(
+            rule="negate_unmatched",
+            explanation="nothing current matches the negated claim; the ending is kept for values that arrive later",
+            actions=record,
+        )
     allowed = [fact for fact in targets if candidate.outranks(fact)]
     if not allowed:
         return Decision(
@@ -292,7 +361,7 @@ def _resolve_negation(candidate: Candidate, cardinality: Cardinality, live: Sequ
             actions.append(Retract(fact.id))
         else:
             actions.append(CloseVersion(fact.id, instant, EndReason.NEGATED))
-    return Decision(rule="close", explanation="the claim stopped being true", actions=tuple(actions))
+    return Decision(rule="close", explanation="the claim stopped being true", actions=(*tuple(actions), *record))
 
 
 def _resolve_value_correction(
@@ -322,6 +391,8 @@ def _resolve_explicit_correction(
         raise ResolutionError("the fact to correct is not a current belief")
     if candidate.object_key is None:
         return Decision(rule="retract", explanation="the fact was never true", actions=(Retract(target.id),))
+    if target.status is FactStatus.ENDED:
+        raise ResolutionError("a statement that something stopped being true can be retracted but not given a value")
     asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
     return _correction_actions(candidate, target, cardinality, asserted)
 

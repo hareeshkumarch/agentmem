@@ -48,6 +48,7 @@ class NewFact:
     valid_to: datetime | None
     valid_from_precision: TimePrecision
     origin: ClaimOrigin
+    end_reason: EndReason | None = None
 
 
 def display_status(status: FactStatus, end_reason: EndReason | None) -> DisplayStatus:
@@ -55,6 +56,8 @@ def display_status(status: FactStatus, end_reason: EndReason | None) -> DisplayS
         return DisplayStatus.RETRACTED
     if status is FactStatus.CONTESTED:
         return DisplayStatus.CONTESTED
+    if status is FactStatus.ENDED:
+        return DisplayStatus.ENDED
     if end_reason in {EndReason.SUPERSEDED, EndReason.RESTATED}:
         return DisplayStatus.SUPERSEDED
     if end_reason is EndReason.EXPIRED:
@@ -104,7 +107,7 @@ def fact_from_row(row: dict[str, Any]) -> FactView:
 
 
 def time_clause(time: TimeFilter, alias: str = "f") -> tuple[str, list[Any]]:
-    clauses: list[str] = [f"{alias}.status <> 'retracted'"]
+    clauses: list[str] = [f"{alias}.status IN ('asserted', 'contested')"]
     params: list[Any] = []
     if time.known_at is not None:
         clauses.append(f"{alias}.recorded_at <= %s AND ({alias}.superseded_at IS NULL OR {alias}.superseded_at > %s)")
@@ -153,7 +156,7 @@ def fact_clause(
 def lock_current(conn: Connection, scope_id: UUID, subject_id: UUID, predicate: str) -> list[dict[str, Any]]:
     return conn.execute(
         "SELECT id, lineage_id, object_entity_id, object_value, value_type, trust, confidence, status, "
-        "valid_from, valid_to, origin, recorded_at FROM facts "
+        "valid_from, valid_to, end_reason, origin, recorded_at FROM facts "
         "WHERE scope_id = %s AND subject_id = %s AND predicate = %s "
         "AND superseded_at IS NULL AND status <> 'retracted' ORDER BY valid_from NULLS FIRST FOR UPDATE",
         (scope_id, subject_id, predicate),
@@ -174,8 +177,8 @@ def insert_fact(conn: Connection, fact: NewFact, stamp: datetime) -> UUID:
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
         "object_value, value_type, statement, confidence, trust, status, valid_from, valid_to, valid_from_precision, "
-        "origin, recorded_at, last_confirmed_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "origin, recorded_at, last_confirmed_at, end_reason) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "RETURNING id",
         (
             fact.lineage_id or uuid4(),
@@ -197,6 +200,7 @@ def insert_fact(conn: Connection, fact: NewFact, stamp: datetime) -> UUID:
             fact.origin.value,
             stamp,
             stamp,
+            fact.end_reason.value if fact.end_reason is not None else None,
         ),
     )
     fact_id: UUID = row["id"]

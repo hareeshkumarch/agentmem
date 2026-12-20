@@ -125,14 +125,20 @@ def test_negation_closes_matching_value() -> None:
     current = fact("acme", start=T0)
     decision = resolve(cand("acme", start=T2, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
     assert decision.rule == "close"
-    assert decision.actions == (CloseVersion(current.id, T2, EndReason.NEGATED),)
+    assert decision.actions == (
+        CloseVersion(current.id, T2, EndReason.NEGATED),
+        Insert(FactStatus.ENDED, T2, None, from_observed_time=False),
+    )
 
 
 def test_negation_of_other_value_changes_nothing() -> None:
     current = fact("acme", start=T0)
     decision = resolve(cand("globex", polarity=Polarity.NEGATE), Cardinality.ONE, [current])
     assert decision.rule == "negate_unmatched"
-    assert decision.is_noop
+    assert [type(action) for action in decision.actions] == [Insert]
+    assert decision.actions[0] == Insert(
+        FactStatus.ENDED, decision.actions[0].valid_from, None, from_observed_time=True
+    )
 
 
 def test_negation_from_less_trusted_source_is_held() -> None:
@@ -141,10 +147,37 @@ def test_negation_from_less_trusted_source_is_held() -> None:
     assert decision.rule == "negate_held"
 
 
-def test_negation_at_or_before_start_retracts() -> None:
+def test_negation_at_start_retracts() -> None:
+    current = fact("acme", start=T2)
+    decision = resolve(cand("acme", start=T2, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
+    assert decision.actions == (Retract(current.id), Insert(FactStatus.ENDED, T2, None, from_observed_time=False))
+
+
+def test_dated_negation_before_a_later_start_keeps_the_value() -> None:
     current = fact("acme", start=T2)
     decision = resolve(cand("acme", start=T1, polarity=Polarity.NEGATE), Cardinality.ONE, [current])
-    assert decision.actions == (Retract(current.id),)
+    assert decision.rule == "negate_unmatched"
+    assert decision.actions == (Insert(FactStatus.ENDED, T1, None, from_observed_time=False),)
+
+
+def test_undated_negation_of_a_planned_value_retracts_it() -> None:
+    planned = fact("acme", start=datetime(2027, 3, 1, tzinfo=UTC))
+    decision = resolve(cand("acme", polarity=Polarity.NEGATE), Cardinality.ONE, [planned])
+    assert decision.actions == (Retract(planned.id), Insert(FactStatus.ENDED, NOW, None, from_observed_time=True))
+
+
+def test_value_starting_after_a_stored_ending_is_open() -> None:
+    ended = fact("acme", start=T1, status=FactStatus.ENDED)
+    decision = resolve(cand("acme", start=T2), Cardinality.ONE, [ended])
+    assert decision.actions == (Insert(FactStatus.ASSERTED, T2, None, from_observed_time=False),)
+
+
+def test_value_starting_before_a_stored_ending_stops_there() -> None:
+    ended = fact("acme", start=T2, status=FactStatus.ENDED)
+    decision = resolve(cand("acme", start=T1), Cardinality.ONE, [ended])
+    assert decision.actions == (
+        Insert(FactStatus.ASSERTED, T1, T2, from_observed_time=False, end_reason=EndReason.NEGATED),
+    )
 
 
 def test_negation_without_object_closes_single_value() -> None:
@@ -162,7 +195,10 @@ def test_many_valued_add_and_reinforce() -> None:
 def test_many_valued_negation_closes_only_matching_value() -> None:
     python, rust = fact("python", start=T0), fact("rust", start=T0)
     decision = resolve(cand("rust", start=T2, polarity=Polarity.NEGATE), Cardinality.MANY, [python, rust])
-    assert decision.actions == (CloseVersion(rust.id, T2, EndReason.NEGATED),)
+    assert decision.actions == (
+        CloseVersion(rust.id, T2, EndReason.NEGATED),
+        Insert(FactStatus.ENDED, T2, None, from_observed_time=False),
+    )
 
 
 def test_value_correction_retracts_wrong_value() -> None:
@@ -246,3 +282,9 @@ def test_inferred_claim_can_replace_inferred_value() -> None:
 def test_stated_claim_replaces_inferred_value() -> None:
     guessed = ExistingFact(uuid4(), "pune", 1, 0.5, FactStatus.ASSERTED, T0, None, inferred=True)
     assert resolve(cand("hyd", start=T2, trust=1), Cardinality.ONE, [guessed]).rule == "supersede"
+
+
+def test_an_ending_cannot_be_corrected_to_a_value() -> None:
+    ended = fact("acme", start=T1, status=FactStatus.ENDED)
+    with pytest.raises(ResolutionError):
+        resolve(cand("globex", target_fact_id=ended.id), Cardinality.ONE, [ended])

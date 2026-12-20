@@ -9,7 +9,15 @@ from uuid import UUID
 import psycopg
 
 from agentmem_server.db.pool import Connection
-from agentmem_server.domain.enums import Cardinality, ClaimOrigin, FactStatus, Polarity, TimePrecision, ValueType
+from agentmem_server.domain.enums import (
+    Cardinality,
+    ClaimOrigin,
+    EndReason,
+    FactStatus,
+    Polarity,
+    TimePrecision,
+    ValueType,
+)
 from agentmem_server.domain.errors import ConflictError
 from agentmem_server.domain.models import AppliedChange, EntityRef, PredicateView
 from agentmem_server.domain.values import ScalarValue, entity_key, stable_lock_key, value_key
@@ -85,6 +93,7 @@ def _existing(row: dict[str, Any]) -> ExistingFact:
         valid_from=row["valid_from"],
         valid_to=row["valid_to"],
         inferred=row["origin"] == ClaimOrigin.INFERRED.value,
+        end_reason=EndReason(row["end_reason"]) if row.get("end_reason") is not None else None,
     )
 
 
@@ -258,6 +267,7 @@ def _insert(
             valid_to=action.valid_to,
             valid_from_precision=precision,
             origin=claim.origin,
+            end_reason=action.end_reason,
         ),
         stamp,
     )

@@ -35,6 +35,7 @@ class FactStatus(StrEnum):
     ASSERTED = "asserted"
     CONTESTED = "contested"
     RETRACTED = "retracted"
+    ENDED = "ended"
 
 
 class EndReason(StrEnum):

@@ -172,3 +172,17 @@ def test_context_marks_the_disputed_value_not_the_held_one(runtime, project):
     goa = next(line for key, line in lines.items() if "Goa" in key)
     assert "disputed" in pune
     assert "disputed" not in goa
+
+
+def test_an_early_ending_bounds_a_value_that_arrives_later(runtime, project):
+    now = db_now(runtime)
+    ended = remember(runtime, project, "works_at", "Acme", start=now - timedelta(days=10), negate=True)
+    assert ended.changes[0].rule == "negate_unmatched"
+    remember(runtime, project, "works_at", "Acme", start=now - timedelta(days=40))
+    assert displays(current(runtime, project, "works_at")) == []
+    assert displays(current(runtime, project, "works_at", TimeFilter(as_of=now - timedelta(days=20)))) == ["Acme"]
+    ending_id = ended.changes[0].result_fact_id
+    assert ending_id is not None
+    WriteService(runtime).retract(project, USER, ending_id, RetractionInput(reason="mistake"), WriteContext())
+    remember(runtime, project, "works_at", "Acme", start=now - timedelta(days=5))
+    assert displays(current(runtime, project, "works_at")) == ["Acme"]

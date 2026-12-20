@@ -119,15 +119,15 @@ The overall numbers are identical. Per question, 6 of the "employer and hobbies"
 ## Drift evaluation (`drift.py`)
 
 ```bash
-uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-700.jsonl
-uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-700.jsonl --out benchmark/results/drift-700.json
+uv run python -m benchmark.drift_scenarios --per-kind 100 --seed 11 --out benchmark/scenarios/drift-900.jsonl
+uv run python -m benchmark.drift --scenarios benchmark/scenarios/drift-900.jsonl --out benchmark/results/drift-900.json
 ```
 
 Each scenario is a list of events (`remember`, `correct`, `retract`, and `mark`, which notes the time) followed by questions with expected answers. The runner replays every scenario into one project, so the subjects compete with each other in search, then answers each question with a search filtered to the question's predicate and keeps asserted facts about the named subject. Any JSON-lines file in this format can be replayed.
 
 The baseline is a latest-write log: it keeps every write, answers single-valued questions with the most recently written value and multi-valued ones with every value ever written, and has no valid time, trust or retraction handling. It stands in for an append-only memory that ranks by recency.
 
-### Results (`drift-700.json`, 700 scenarios, 1,100 questions)
+### Results (`drift-900.json`, 900 scenarios, 1,500 questions)
 
 | Question | agentmem | Latest-write baseline |
 |---|---|---|
@@ -141,6 +141,10 @@ The baseline is a latest-write log: it keeps every write, answers single-valued 
 | After a correction | 100 / 100 | 100 / 100 |
 | Current value after a later change | 100 / 100 | 100 / 100 |
 | What memory held at an earlier moment (`known_at`) | 100 / 100 | 100 / 100 |
-| Overall | 1,100 / 1,100 | 500 / 1,100 |
+| Current value when a value is restated and an older change arrives late | 100 / 100 | 0 / 100 |
+| Past value inside that restated period | 100 / 100 | 100 / 100 |
+| Current value when an ending arrives before the value it ends | 100 / 100 | 0 / 100 |
+| Past value before that ending | 100 / 100 | 100 / 100 |
+| Overall | 1,500 / 1,500 | 700 / 1,500 |
 
 These scenarios test the temporal, trust and retraction rules on structured writes. They do not test extraction from free text or semantic recall with a real embedding model, and a perfect score here says nothing about either. The suite also runs in CI on a smaller set (`tests/test_drift_eval.py`).

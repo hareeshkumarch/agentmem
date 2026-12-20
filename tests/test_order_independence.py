@@ -46,3 +46,44 @@ def test_dated_values_give_the_same_history_in_any_arrival_order(runtime, claims
         )
         wanted = expected_at(claims, probe)
         assert held == ([wanted] if wanted is not None else []), (arrival, probe)
+
+
+claims_with_endings = st.lists(
+    st.tuples(st.integers(min_value=0, max_value=60), st.sampled_from(VALUES), st.booleans()),
+    min_size=1,
+    max_size=6,
+    unique_by=lambda claim: claim[0],
+)
+
+
+def history_after(runtime, arrival: list[tuple[int, str, bool]], probes: list[float]) -> list[list[str]]:
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "order-" + uuid.uuid4().hex)
+    for day, value, ended in arrival:
+        remember(
+            runtime,
+            project,
+            "home",
+            value=value,
+            start=BASE + timedelta(days=day),
+            cardinality=Cardinality.ONE,
+            negate=ended,
+        )
+    return [
+        sorted(
+            fact.object.display
+            for fact in current(runtime, project, "home", TimeFilter(as_of=BASE + timedelta(days=probe)))
+            if fact.status is FactStatus.ASSERTED
+        )
+        for probe in probes
+    ]
+
+
+@settings(max_examples=80, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@given(claims=claims_with_endings, first=st.randoms(use_true_random=False), second=st.randoms(use_true_random=False))
+def test_endings_give_the_same_history_in_any_arrival_order(runtime, claims, first, second):
+    one, two = list(claims), list(claims)
+    first.shuffle(one)
+    second.shuffle(two)
+    probes = sorted({day for day, _, _ in claims} | {day + 0.5 for day, _, _ in claims} | {min(claims)[0] - 0.5})
+    assert history_after(runtime, one, probes) == history_after(runtime, two, probes), (one, two)

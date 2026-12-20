@@ -134,6 +134,35 @@ def known_at(rng: random.Random, subject: str) -> Scenario:
     }
 
 
+def restated_late_news(rng: random.Random, subject: str) -> Scenario:
+    a, b = rng.sample(CITIES, 2)
+    return {
+        "events": [
+            {"op": "remember", "fact": fact(subject, "lives_in", a, "one", valid_from=day(0))},
+            {"op": "remember", "fact": fact(subject, "lives_in", a, "one", valid_from=day(60))},
+            {"op": "remember", "fact": fact(subject, "lives_in", b, "one", valid_from=day(30))},
+        ],
+        "questions": [
+            question(subject, "lives_in", f"where does {subject} live", [a]),
+            question(subject, "lives_in", f"where did {subject} live", [b], as_of=day(45)),
+        ],
+    }
+
+
+def early_ending(rng: random.Random, subject: str) -> Scenario:
+    company = rng.choice(COMPANIES)
+    return {
+        "events": [
+            {"op": "remember", "fact": fact(subject, "works_at", company, "one", valid_from=day(60), negate=True)},
+            {"op": "remember", "fact": fact(subject, "works_at", company, "one", valid_from=day(0))},
+        ],
+        "questions": [
+            question(subject, "works_at", f"where does {subject} work", []),
+            question(subject, "works_at", f"where did {subject} work", [company], as_of=day(30)),
+        ],
+    }
+
+
 KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "moves": moves,
     "late_news": late_news,
@@ -142,6 +171,8 @@ KINDS: dict[str, Callable[[random.Random, str], Scenario]] = {
     "many_with_retraction": many_with_retraction,
     "correction": correction,
     "known_at": known_at,
+    "restated_late_news": restated_late_news,
+    "early_ending": early_ending,
 }
 
 

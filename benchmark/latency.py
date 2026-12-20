@@ -217,8 +217,8 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         elif args.extra_writes > 0:
             writes = seed(runtime, project, args.extra_writes, people, args.workers, args.seed + 1)
         with connect(url, vectors=False) as owner:
-            owner.execute("ANALYZE")
-            owner.commit()
+            owner.autocommit = True
+            owner.execute("VACUUM ANALYZE")
         rng = random.Random(args.seed)
         scope = ScopeRef(user="user-0")
         texts = queries(rng, people, args.queries)

@@ -72,6 +72,50 @@ uv run python -m benchmark.name_lookup <database url kept by latency.py --keep> 
 
 Both returned the same entities for all 200 queries. With the per-row policies still in place, the full scan took 55 ms at the median. The synthetic names reuse 12 first and 10 last names, so common trigrams point at thousands of aliases; real names are usually more varied. Search p99 in `latency-100k-name-index.json` is 148 ms because of a few slow outliers that the p95 does not show.
 
+### Second latency pass at 100k facts (Dec 20)
+
+Both databases were seeded fresh with 100,000 facts by 4 writers, one with the code on main at 423b19d (`latency-100k-pass2-before.json`) and one with this pass (`latency-100k-pass2-after.json`). The before seed shared the machine with profiling runs, so its write numbers may be a little high. `latency.py` now runs `VACUUM ANALYZE` instead of `ANALYZE` before timing reads, so reads are measured in the state autovacuum leaves a table in; the `-vacuumed` files are both databases measured again that way. Times in milliseconds, p50 / p95 / p99:
+
+| | Before | After |
+|---|---|---|
+| Write | 31 / 78 / 93 | 29 / 50 / 62 |
+| Writes per second (4 writers) | 103 | 129 |
+| Search, right after seeding | 51 / 59 / 62 | 29 / 42 / 53 |
+| Context, right after seeding | 54 / 63 / 70 | 33 / 43 / 54 |
+| Search after `VACUUM ANALYZE` | 55 / 105 / 159 | 29 / 44 / 57 |
+| Context after `VACUUM ANALYZE` | 57 / 67 / 80 | 28 / 41 / 47 |
+| Search with exact vector scans | 69 / 82 / 90 | 49 / 60 / 62 |
+
+Runs on this machine vary by a few milliseconds between repeats; the before database measured 49 to 55 ms at the search median across three runs.
+
+What changed:
+
+- Text ranking uses `ts_rank` on a stored `tsvector` (migration 0015) instead of `ts_rank_cd` on `to_tsvector(statement)` computed per row. The text step went from about 30 ms to about 11 ms. On the recall set below both rankings returned identical scores. Adding the stored column rewrites the facts table, which locks it while the migration runs.
+- Embeddings are stored inline (migration 0016, `STORAGE MAIN`). A 512-dimension vector is just over the size where Postgres moves values out of the row, and reading them back from the TOAST table made exact scans slow. Rows written before this migration keep their old storage until `VACUUM FULL fact_embeddings, entity_embeddings, predicate_embeddings` rewrites them.
+- Each pooled connection remembers which project it was last set to, so most checkouts skip two round trips. Context fetches sources and earlier values for all its facts in one query each instead of one query per fact.
+- Resolving a new entity name used to join every entity in the project; it now starts from the candidate ids and reads alias trigram postings for the similarity check, with an exact `similarity()` recheck. At 100k facts this went from about 31 ms to about 10 ms, which is where most of the write p95 drop comes from.
+- Search applies the resolver's rule that numbers in a name must appear in the query (`AGENTMEM_RESOLUTION_ENTITY_NUMBERS_MUST_MATCH`), so "Lena Byrne 10319" no longer pulls in facts about "Lena Byrne 1319".
+
+On the fresh after database the vector step is now the slowest channel (about 16 ms, often two HNSW rounds), followed by text (14 ms) and entity lookup (13 ms).
+
+### Recall (`recall.py`)
+
+```bash
+uv run python -m benchmark.recall <database url kept by latency.py --keep> --out benchmark/results/recall-100k-after.json
+```
+
+It asks 200 questions built from the same templates as the latency queries and scores search and context against the current facts that answer each one: precision and recall at 10, reciprocal rank of the first right fact, whether the first hit is right, and for questions about a person, the share of the top 10 that is about that person. 149 of the 200 have an answer in the searched scope.
+
+| | Before | After |
+|---|---|---|
+| Precision at 10 | 0.6262 | 0.6262 |
+| Recall at 10 | 1.0 | 1.0 |
+| Reciprocal rank | 0.9441 | 0.9441 |
+| First hit right | 0.8993 | 0.8993 |
+| Top 10 about the asked person | 0.2344 | 0.2344 |
+
+The overall numbers are identical. Per question, 6 of the "employer and hobbies" questions moved, 3 up and 3 down, because every fact about the person is a match for the name and nothing in the hashing embedder links "employer" to `works_at`. A real embedding model is needed to measure that kind of intent.
+
 ## Drift evaluation (`drift.py`)
 
 ```bash

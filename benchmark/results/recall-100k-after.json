@@ -1,0 +1,19 @@
+{
+  "queries": 200,
+  "answerable": 149,
+  "k": 10,
+  "search": {
+    "precision": 0.6262,
+    "recall": 1.0,
+    "reciprocal_rank": 0.9441,
+    "top1": 0.8993,
+    "on_subject": 0.2344
+  },
+  "context": {
+    "precision": 0.6262,
+    "recall": 1.0,
+    "reciprocal_rank": 0.9441,
+    "top1": 0.8993,
+    "on_subject": 0.2344
+  }
+}

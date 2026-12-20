@@ -116,6 +116,10 @@ def _covering(facts: Sequence[ExistingFact], instant: datetime) -> ExistingFact 
     return hits[0] if hits else None
 
 
+def _starts_later(instant: datetime, fact: ExistingFact) -> bool:
+    return fact.valid_from is None or instant > fact.valid_from
+
+
 def _starts_open_after(fact: ExistingFact, instant: datetime) -> bool:
     return fact.valid_to is None and fact.valid_from is not None and fact.valid_from > instant
 
@@ -166,6 +170,15 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
     asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
     contested = [fact for fact in live if fact.status is FactStatus.CONTESTED]
     same = _matching_row(asserted, candidate.object_key, candidate.valid_from)
+    if same is not None and candidate.valid_from is not None and _starts_later(candidate.valid_from, same):
+        return Decision(
+            rule="restate",
+            explanation="the same value was stated again from a later date, so that date starts its own period",
+            actions=(
+                CloseVersion(same.id, candidate.valid_from, EndReason.RESTATED),
+                Insert(FactStatus.ASSERTED, candidate.valid_from, same.valid_to, from_observed_time=False),
+            ),
+        )
     if same is not None:
         return _reinforce(same, candidate, "reinforce", "the same value is already current")
     if not asserted:

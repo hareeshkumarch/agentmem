@@ -55,7 +55,7 @@ def display_status(status: FactStatus, end_reason: EndReason | None) -> DisplayS
         return DisplayStatus.RETRACTED
     if status is FactStatus.CONTESTED:
         return DisplayStatus.CONTESTED
-    if end_reason is EndReason.SUPERSEDED:
+    if end_reason in {EndReason.SUPERSEDED, EndReason.RESTATED}:
         return DisplayStatus.SUPERSEDED
     if end_reason is EndReason.EXPIRED:
         return DisplayStatus.EXPIRED

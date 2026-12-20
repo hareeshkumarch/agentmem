@@ -41,6 +41,7 @@ class EndReason(StrEnum):
     SUPERSEDED = "superseded"
     EXPIRED = "expired"
     NEGATED = "negated"
+    RESTATED = "restated"
 
 
 class DisplayStatus(StrEnum):
@@ -84,6 +85,7 @@ class OperationKind(StrEnum):
     REINFORCE = "reinforce"
     SUPERSEDE = "supersede"
     BACKFILL = "backfill"
+    RESTATE = "restate"
     HOLD = "hold"
     CLOSE = "close"
     RETRACT = "retract"

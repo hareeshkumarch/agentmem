@@ -14,7 +14,7 @@ export type Fact = {
   confidence: number;
   trust: number;
   status: "asserted" | "contested" | "retracted";
-  end_reason: "superseded" | "expired" | "negated" | null;
+  end_reason: "superseded" | "expired" | "negated" | "restated" | null;
   display_status: DisplayStatus;
   valid_from: string | null;
   valid_to: string | null;

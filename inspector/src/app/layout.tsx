@@ -16,12 +16,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en">
       <body className="min-h-screen antialiased">
-        <Providers>
-          <Suspense fallback={<Loading />}>
+        <Suspense fallback={<Loading />}>
+          <Providers>
             <Nav />
             <main>{children}</main>
-          </Suspense>
-        </Providers>
+          </Providers>
+        </Suspense>
       </body>
     </html>
   );

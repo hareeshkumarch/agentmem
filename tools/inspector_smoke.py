@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import uuid
 from collections.abc import Mapping
@@ -14,9 +15,26 @@ PAGES = ["/", "/runs", "/log", "/erase", "/review", "/jobs", "/policy"]
 
 class Smoke:
     def __init__(self, ui: str) -> None:
-        self.client = httpx.Client(base_url=ui.rstrip("/") + "/api/am/v1/", timeout=30)
-        self.pages = httpx.Client(base_url=ui.rstrip("/"), timeout=30)
+        jar = httpx.Cookies()
+        self.client = httpx.Client(base_url=ui.rstrip("/") + "/api/am/v1/", timeout=30, cookies=jar)
+        self.pages = httpx.Client(base_url=ui.rstrip("/"), timeout=30, cookies=jar)
         self.failures: list[str] = []
+
+    def expect(self, label: str, got: int, wanted: int) -> None:
+        print(f"{'ok ' if got == wanted else 'BAD'} {label} -> {got}")
+        if got != wanted:
+            self.failures.append(f"{label}: wanted {wanted}, got {got}")
+
+    def sign_in(self, password: str) -> None:
+        self.expect("signed-out page redirects", self.pages.get("/runs").status_code, 307)
+        self.expect("signed-out API call", self.client.get("scopes").status_code, 401)
+        self.expect("sign in", self.pages.post("/api/session", json={"password": password}).status_code, 200)
+        self.client.cookies = self.pages.cookies
+
+    def sign_out(self) -> None:
+        self.expect("sign out", self.pages.delete("/api/session").status_code, 200)
+        self.client.cookies = self.pages.cookies
+        self.expect("API call after sign-out", self.client.get("scopes").status_code, 401)
 
     def call(
         self,
@@ -54,10 +72,11 @@ def seed(api: str, key: str, user: str, prefix: str) -> None:
         memory.remember_later(f"{user} likes chess {prefix}", extract=False)
 
 
-def run(api: str, key: str, ui: str, user: str) -> list[str]:
+def run(api: str, key: str, ui: str, user: str, password: str) -> list[str]:
     prefix = "smoke" + uuid.uuid4().hex[:8]
     seed(api, key, user, prefix)
     smoke = Smoke(ui)
+    smoke.sign_in(password)
     scope = {"user": user}
     smoke.call("GET", "scopes")
     facts = smoke.call("GET", "facts", params={**scope, "limit": 1000})
@@ -112,6 +131,7 @@ def run(api: str, key: str, ui: str, user: str) -> list[str]:
         f"/entities/{lives['subject']['id']}",
     ]:
         smoke.page(path)
+    smoke.sign_out()
     return smoke.failures
 
 
@@ -121,8 +141,9 @@ def main() -> int:
     parser.add_argument("--key", required=True)
     parser.add_argument("--ui", required=True)
     parser.add_argument("--user", default="smoke-user")
+    parser.add_argument("--password", default=os.environ.get("AGENTMEM_INSPECTOR_PASSWORD", ""))
     args = parser.parse_args()
-    failures = run(args.api, args.key, args.ui, args.user)
+    failures = run(args.api, args.key, args.ui, args.user, args.password)
     for failure in failures:
         print("FAILED", failure)
     return 1 if failures else 0

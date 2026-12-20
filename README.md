@@ -75,12 +75,17 @@ Tools: `memory_search`, `memory_remember`, `memory_correct`, `memory_forget`, `m
 
 ```bash
 cd inspector && npm ci && npm run build
-AGENTMEM_URL=http://localhost:8000 AGENTMEM_API_KEY=$KEY npx next start -p 3000
+AGENTMEM_URL=http://localhost:8000 AGENTMEM_API_KEY=$KEY \
+AGENTMEM_INSPECTOR_PASSWORD='choose a long passphrase' \
+AGENTMEM_INSPECTOR_SESSION_SECRET=$(openssl rand -hex 32) \
+npx next start -p 3000
 ```
+
+The inspector refuses to serve anything but its sign-in page until `AGENTMEM_INSPECTOR_PASSWORD` and a session secret of at least 32 characters are set. Signing in sets an HttpOnly, SameSite=Strict cookie signed with HMAC-SHA-256 that lasts `AGENTMEM_INSPECTOR_SESSION_HOURS` (12 by default). Every page and every proxied API call checks it, changes from another origin are refused, and after `AGENTMEM_INSPECTOR_MAX_FAILURES` wrong passwords (5) sign-in is locked for `AGENTMEM_INSPECTOR_LOCKOUT_MINUTES` (15). Behind a reverse proxy that sets `X-Forwarded-For`, set `AGENTMEM_INSPECTOR_TRUST_FORWARDED_FOR=true` so the lockout is counted per client instead of for everyone.
 
 Screens: memory explorer (facts as of any time, with a compare date), runs and a step slider, fact detail with provenance and a valid-time against recorded-time chart, entity timeline, operation log, erase with preview and typed confirmation, duplicate review with merge and undo, jobs with cancel and retry, and a versioned admission policy. Every action goes through `/api/am/v1/...`, a server-side proxy that adds the API key, so the key never reaches the browser.
 
-With the API and inspector running, `uv run python tools/inspector_smoke.py --api http://localhost:8000 --key $KEY --ui http://localhost:3000` checks every call and page against the live service.
+With the API and inspector running, `uv run python tools/inspector_smoke.py --api http://localhost:8000 --key $KEY --ui http://localhost:3000 --password '...'` signs in, checks every call and page against the live service, and signs out.
 
 ## Configuration
 
@@ -119,7 +124,7 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 - Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
 - The change feed waits for the oldest running transaction in the whole Postgres cluster, so a long transaction anywhere on the server delays it.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.
-- The inspector has no sign-in of its own. It acts with one project's API key, so anyone who can reach it can read and change that project. Run it on a private network or behind your own auth.
+- The inspector has one shared password per deployment, not user accounts, and it acts with one project's API key. Sessions end when they expire or when the session secret changes; one session cannot be revoked on its own. The sign-in lockout is kept in memory, so it resets on restart and is per process.
 - Finding entities named in a search query compares the query with every alias in the visible scopes (about 41 ms at 100k facts, about 12,500 people). It now runs alongside the other channels, but it still grows with the number of aliases. Entity resolution on writes uses the trigram and HNSW indexes.
 - A search can hold three database connections at once (four with fuzzy statements on): its own plus readers from the reader pool, which is shared and capped. Size Postgres `max_connections` for the API pool plus the reader pool.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall.

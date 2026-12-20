@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { SESSION_COOKIE, readConfig, sameOrigin, tokenIsValid } from "@/lib/session";
+
 const FORWARDED_HEADERS = ["content-type", "x-agentmem-run", "x-agentmem-step", "x-agentmem-parent-run", "idempotency-key"];
 
 async function forward(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
@@ -9,6 +11,19 @@ async function forward(request: NextRequest, context: { params: Promise<{ path: 
     return NextResponse.json(
       { error: { code: "inspector_not_configured", message: "Set AGENTMEM_URL and AGENTMEM_API_KEY for the inspector." } },
       { status: 500 },
+    );
+  }
+  const settings = readConfig(process.env);
+  if (!settings.ok) {
+    return NextResponse.json({ error: { code: "inspector_not_configured", message: settings.reason } }, { status: 503 });
+  }
+  if (!(await tokenIsValid(settings.config, request.cookies.get(SESSION_COOKIE)?.value, Date.now()))) {
+    return NextResponse.json({ error: { code: "signed_out", message: "Sign in to the inspector first." } }, { status: 401 });
+  }
+  if (request.method !== "GET" && !sameOrigin(request.headers.get("origin"), request.headers.get("host"))) {
+    return NextResponse.json(
+      { error: { code: "cross_origin", message: "Changes must come from the inspector itself." } },
+      { status: 403 },
     );
   }
   const { path } = await context.params;

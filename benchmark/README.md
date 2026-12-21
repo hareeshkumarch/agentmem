@@ -170,6 +170,41 @@ Writes cost the same as in the morning even though the resolver now checks trust
 
 Mem0's user filter runs on a JSON field; once psycopg prepares the query, Postgres picks a sequential scan of all 100,000 rows. Results: `mem0-2.2.1-100k.json`, `latency-100k-reads-for-mem0-comparison.json`. The full write-up, with published numbers from Mem0, Zep, Letta, LangMem and Cognee, is in [docs/comparison.md](../docs/comparison.md).
 
+### Fewer round trips per write, and following links (Dec 21)
+
+A write used to make 21 statements and 6 transaction commands. Four changes cut that: the claim no longer opens a savepoint its callers already open, the admission policy is read inside the write's own transaction instead of on a second connection, an entity name with exactly one match is used without taking the creation lock, and a scope and the scopes above it are resolved in one query (`resolve_visible`) instead of two or more. That last change also speeds up every read.
+
+On a fresh database with one writer, a write took 14.2 and 16.6 ms in two runs before and 7.5 and 8.3 ms after; statements per write went from 21.1 to 18.6, and transaction commands from 6 to 2.
+
+Both runs below are fresh 100k databases with 4 writers, measured back to back on the same machine with nothing else running (`latency-100k-dec21-before.json`, `latency-100k-dec21-after.json`). The machine was slower on Dec 21 than on Dec 20, so compare these two with each other rather than with older runs.
+
+| | Before (d0a5f7b) | After |
+|---|---|---|
+| Writes per second | 98.6 | 114.1 |
+| Write p50 / p95 | 38.5 / 64.8 ms | 30.6 / 61.3 ms |
+
+Reads were measured with both versions on the same 100k database, twice, in a different order each time (`reads-100k-dec21-*.json`):
+
+| | Before | After, links on | After, links off |
+|---|---|---|---|
+| Search p50 | 33.9 to 34.4 ms | 30.6 to 33.6 ms | 31.1 to 34.5 ms |
+| Context p50 | 38.6 to 38.9 ms | 34.5 to 35.1 ms | 32.5 to 37.8 ms |
+
+The exact-vector variants moved by up to 10 ms between the two rounds on the same code, so they are not compared here.
+
+`multihop.py` asks about the person someone reports to ("where does the manager of Asha Rao live") on 1,000 people and 2,900 facts, and about the person named ("where does Asha Rao live") as a control (`multihop-1000.json`):
+
+| Link damping | One-hop answer in top 10 | Direct answer in top 10 | Direct answer first |
+|---|---|---|---|
+| links off | 1 of 200 | 200 of 200 | 196 |
+| 0.5 | 12 | 200 | 200 |
+| 0.6 | 65 | 200 | 200 |
+| **0.7 (default)** | **186** | **200** | **184** |
+| 0.8 | 193 | 200 | 120 |
+| 1.0 | 198 | 200 | 114 |
+
+0.7 is the default because it answers almost every one-hop question while the direct answer stays in the top 10 every time and first 184 times out of 200. Following links added about 1 ms per search here. The drift suite stays at 2,300 of 2,300.
+
 ### Recall (`recall.py`)
 
 ```bash

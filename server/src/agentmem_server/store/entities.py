@@ -226,6 +226,16 @@ def _candidates(
     return sorted(found, key=lambda candidate: (-candidate.strength, str(candidate.row["id"])))
 
 
+def _exact_matches(
+    conn: Connection, visible: Sequence[UUID], alias_norm: str, entity_type: str | None
+) -> list[dict[str, Any]]:
+    exact = [row for row in _exact(conn, visible, alias_norm) if _type_compatible(entity_type, row["type"])]
+    if entity_type is not None and len(exact) > 1:
+        typed = [row for row in exact if row["type"] is not None]
+        return typed or exact
+    return exact
+
+
 def resolve_or_create_entity(
     conn: Connection,
     *,
@@ -241,11 +251,11 @@ def resolve_or_create_entity(
     alias_norm = normalize_text(clean)
     if not alias_norm:
         raise ValidationFailedError("entity names cannot be empty")
+    unlocked = _exact_matches(conn, visible, alias_norm, entity_type)
+    if len(unlocked) == 1:
+        return EntityMatch(_ref(unlocked[0]), "alias", 1.0, created=False)
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (stable_lock_key("entity", str(write_scope), alias_norm),))
-    exact = [row for row in _exact(conn, visible, alias_norm) if _type_compatible(entity_type, row["type"])]
-    if entity_type is not None and len(exact) > 1:
-        typed = [row for row in exact if row["type"] is not None]
-        exact = typed or exact
+    exact = _exact_matches(conn, visible, alias_norm, entity_type)
     if len(exact) == 1:
         return EntityMatch(_ref(exact[0]), "alias", 1.0, created=False)
     if len(exact) > 1:

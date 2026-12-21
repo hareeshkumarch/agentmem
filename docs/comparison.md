@@ -69,21 +69,21 @@ agentmem's drift suite (`benchmark/drift.py`, 1,300 generated scenarios, 2,300 q
 1. **No public end-to-end scores.** LoCoMo and LongMemEval need an LLM for extraction and answering. Running them needs an API key and a budget, which is your call.
 2. **No real embedding model measured here.** This machine cannot download model weights, so every number above uses the hashing embedder. A real model adds its own time per query and changes recall.
 3. **Extraction quality is unmeasured.** The resolver is tested; how well the LLM turns conversation into claims is not.
-4. **No graph traversal.** Questions that need two hops ("where does the manager of Asha live") rely on separate searches. Zep, Graphiti, Cognee and Mem0g do this natively.
+4. **One hop only.** Since Dec 21, search follows the entity a top result points to ("Asha reports to Ravi", so Ravi's facts), which took one-hop questions from 1 to 186 of 200 in `benchmark/multihop.py`. Longer chains still need separate searches; Zep, Graphiti and Cognee walk a graph.
 5. **Write throughput.** 131 resolved writes per second on 4 CPUs is enough for a team pilot, below a plain insert path.
 6. **Postgres only, self-hosted only, Python SDK only.** The others offer hosted services, more stores and TypeScript clients.
 7. **Small community.** No production users yet.
 
 ## What to do next, speed first
 
-| # | Change | Why | Start now? |
-|---|---|---|---|
-| 1 | Cut database round trips per write (pipeline mode, one statement for lookup and lock) | Writes are the slowest path; each resolved write makes several round trips | Yes |
-| 2 | Cache query embeddings by text and model | With a real model, embedding a query can cost more than the whole search does now | Yes |
-| 3 | Cache search and context results keyed by `memory_version` and scope | Repeated questions in one run become a lookup; the version makes the cache exactly correct | Yes |
-| 4 | Measure with a real embedding model (fastembed or an API) on a machine that can download weights | Turns the hashing numbers into numbers people can plan around | Needs a machine with model access |
-| 5 | Skip channels that cannot match a query shape | Saves work on short or entity-only queries | Yes |
-| 6 | Run LoCoMo and LongMemEval end to end | The scores everyone compares | Needs your API key and budget |
-| 7 | Measure extraction quality on a labelled set | Shows whether claims are right before the resolver sees them | Yes, with a small labelled set |
-| 8 | One-hop entity expansion in search | Closes the main gap with graph memories | Yes |
-| 9 | TypeScript SDK | Most agent frameworks are in TypeScript | Yes |
+| # | Change | Status (Dec 21) |
+|---|---|---|
+| 1 | Cut database round trips per write | Done: 21 statements and 6 transaction commands per write became about 19 and 2. One writer alone: 14 to 17 ms per write became 7.5 to 8.3 ms. Four writers on 100k facts: 98.6 to 114.1 writes per second, p50 38.5 to 30.6 ms |
+| 2 | Cache query embeddings by text and model | Done: an in-memory cache with a size limit (`AGENTMEM_EMBEDDING_CACHE_ENTRIES`). It saves little with the hashing embedder; the gain is with a real model, which could not be measured here |
+| 3 | Cache search and context results | Not done, on purpose. `memory_version` is a cluster-wide transaction horizon that moves with every transaction, including the log entry each read writes, so it cannot key a cache. Results also depend on the clock: facts start and stop being current at their own times, and recency is part of the score. An exactly correct cache needs per-project change tracking and expiry at the next time boundary; a cache that can return stale memory would undo what agentmem is for |
+| 4 | Measure with a real embedding model | Blocked here: this machine cannot reach Hugging Face, where fastembed downloads models. Needs that host allowed, or an embeddings API key |
+| 5 | Skip channels that cannot match a query shape | Not started |
+| 6 | Run LoCoMo and LongMemEval end to end | `benchmark/locomo.py` is ready and tested with a scripted model; the LoCoMo data downloads from GitHub. A real run needs a model API key and a budget. LongMemEval is hosted on Hugging Face, blocked here |
+| 7 | Measure extraction quality on a labelled set | Not started |
+| 8 | One-hop entity expansion in search | Done, see above |
+| 9 | TypeScript SDK | Not started |

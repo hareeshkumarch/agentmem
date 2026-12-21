@@ -43,7 +43,7 @@ from agentmem_server.store import predicates as predicate_store
 from agentmem_server.store.entities import resolve_or_create_entity
 from agentmem_server.store.episodes import episode_hash, find_duplicate, store_episode
 from agentmem_server.store.log import WriteContext, record_operation
-from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.store.scopes import Project, resolve_visible
 from agentmem_server.telemetry import traced
 
 
@@ -106,11 +106,11 @@ class IngestService:
         extractor = self._extractor() if data.extract else None
         content_vector = self._rt.embedder.embed([data.content])[0] if extractor is not None else None
         with self._rt.db.transaction(project.id) as conn:
-            scope_id = resolve_scope(conn, project, scope, create=True)
+            visible = resolve_visible(conn, project, scope, create=True)
+            scope_id = visible[0]
             duplicate = find_duplicate(conn, scope_id, episode_hash(data.kind, data.author, data.content))
             if duplicate is not None:
                 return ctx.finish(conn, WriteResult(episode_id=duplicate, duplicate=True))
-            visible = visible_scope_ids(conn, scope_id)
             if not data.allow_erased:
                 check_episode(
                     conn,
@@ -217,8 +217,8 @@ class IngestService:
         vectors = self._rt.embed_many(texts)
         changes: list[AppliedChange] = []
         with self._rt.db.transaction(project.id) as conn:
-            scope_id = resolve_scope(conn, project, scope, create=True)
-            visible = visible_scope_ids(conn, scope_id)
+            visible = resolve_visible(conn, project, scope, create=True)
+            scope_id = visible[0]
             episode = store_episode(
                 conn,
                 scope_id=scope_id,

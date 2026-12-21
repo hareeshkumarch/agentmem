@@ -289,6 +289,7 @@ class RankFields:
     id: UUID
     confidence: float
     last_confirmed_at: datetime
+    object_entity_id: UUID | None
     sameness: tuple[Any, ...]
 
 
@@ -297,6 +298,7 @@ def rank_fields(conn: Connection, fact_ids: Sequence[UUID]) -> dict[UUID, RankFi
         return {}
     rows = conn.execute(
         "SELECT f.id, f.confidence, f.last_confirmed_at, f.subject_id, f.predicate, f.value_type, f.object_value,"
+        " f.object_entity_id,"
         " o.name AS object_name, f.valid_from, f.valid_to, f.status FROM facts f"
         " LEFT JOIN entities o ON o.id = f.object_entity_id WHERE f.id = ANY(%s)",
         (list(fact_ids),),
@@ -309,6 +311,7 @@ def rank_fields(conn: Connection, fact_ids: Sequence[UUID]) -> dict[UUID, RankFi
             id=row["id"],
             confidence=float(row["confidence"]),
             last_confirmed_at=row["last_confirmed_at"],
+            object_entity_id=row["object_entity_id"],
             sameness=(
                 row["subject_id"],
                 row["predicate"],

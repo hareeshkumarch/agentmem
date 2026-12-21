@@ -10,9 +10,6 @@ class ScopeKind(StrEnum):
     SESSION = "session"
 
 
-SCOPE_ORDER: tuple[ScopeKind, ...] = (ScopeKind.PROJECT, ScopeKind.USER, ScopeKind.AGENT, ScopeKind.SESSION)
-
-
 class EpisodeKind(StrEnum):
     USER_MESSAGE = "user_message"
     AGENT_MESSAGE = "agent_message"

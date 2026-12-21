@@ -28,7 +28,7 @@ from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import get_entity
 from agentmem_server.store.episodes import get_episode
 from agentmem_server.store.log import operation_from_row
-from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.store.scopes import Project, resolve_visible, visible_scope_ids
 
 
 def _tombstone(row: dict[str, Any]) -> TombstoneView:
@@ -59,7 +59,7 @@ class InspectService:
         self._rt = runtime
 
     def _visible(self, conn: Connection, project: Project, scope: ScopeRef) -> list[UUID]:
-        return visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
+        return resolve_visible(conn, project, scope, create=False)
 
     def fact_history(self, project: Project, scope: ScopeRef, fact_id: UUID) -> FactHistory:
         with self._rt.db.snapshot(project.id) as conn:

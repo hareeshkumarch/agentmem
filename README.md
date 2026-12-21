@@ -112,6 +112,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | Setting | Default | Notes |
 |---|---|---|
 | `AGENTMEM_EMBEDDING_PROVIDER` | `fastembed` | `fastembed` (local model), `openai_compatible`, or `hashing` (lexical character n-grams, offline; used by the tests) |
+| `AGENTMEM_EMBEDDING_CACHE_ENTRIES` | `4096` | Recently used embeddings kept in memory per process, keyed by exact text, so repeated queries, names and predicates skip the model; `0` turns the cache off |
 | `AGENTMEM_EXTRACTION_PROVIDER` | `none` | `anthropic` or `openai_compatible`; with `none`, episodes are stored but `extract=true` returns 503 |
 | `AGENTMEM_EXTRACTION_MODEL` | `claude-opus-5-5` | Anthropic requests use structured outputs and server-side refusal fallbacks (`AGENTMEM_EXTRACTION_SERVER_FALLBACKS=false` turns them off) |
 | `AGENTMEM_RETRIEVAL_TOKEN_COUNTER` | `tiktoken:o200k_base` | or `utf8-bytes`, a strict upper bound that needs no download |
@@ -120,6 +121,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_JOBS_WORKERS` | `1` | Job workers inside the API process; `0` leaves jobs to `agentmem-server worker` processes. `AGENTMEM_JOBS_MAX_ATTEMPTS`, `..._BACKOFF_SECONDS` and `..._LEASE_SECONDS` tune retries |
 | `AGENTMEM_DATABASE_ROLE` | `agentmem_app` | Role the API's connections switch to so row-level security applies; empty keeps the connecting user |
 | `AGENTMEM_READER_POOL_MAX_SIZE` | `8` | Extra read connections used to run a search's vector, full-text and entity channels at the same time on one shared snapshot; `0` runs them one after another |
+| `AGENTMEM_RETRIEVAL_LINK_SEED_FACTS` | `5` | Search follows the entity that each of the top results points to (Asha reports to Ravi, so Ravi's facts) and adds those facts with `AGENTMEM_RETRIEVAL_LINK_DAMPING` (0.7) of the pointing result's strength; `0` turns it off |
 | `AGENTMEM_RETRIEVAL_FUZZY_STATEMENTS` | `false` | Adds whole-statement trigram matching as a fourth search channel. It helps with typos outside names but cost about 90 ms per search at 100k facts |
 | `AGENTMEM_TELEMETRY_EXPORTER` | `none` | `otlp` sends OpenTelemetry traces to the endpoint in the standard `OTEL_EXPORTER_OTLP_*` variables, `console` prints them. Needs the `otel` extra (included in the Docker image). See Tracing below |
 | `AGENTMEM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `0` (off) | Per-project token bucket kept in Postgres, so it holds across API processes; `AGENTMEM_RATE_LIMIT_BURST` (default 60) sets the bucket size. Refused requests get 429 with `Retry-After`, which the SDK waits for (capped by `RetryPolicy.max_wait_seconds`) |

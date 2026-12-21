@@ -3,8 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from agentmem_server.db.pool import Connection
-from agentmem_server.domain.enums import SCOPE_ORDER, ScopeKind
+from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.domain.enums import ScopeKind
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import ScopeRef, ScopeView
 
@@ -50,33 +50,45 @@ def load_project(conn: Connection, project_id: UUID) -> Project:
     return Project(id=row["id"], name=row["name"], root_scope_id=row["root_scope_id"])
 
 
-def resolve_scope(conn: Connection, project: Project, ref: ScopeRef, *, create: bool) -> UUID:
-    parent = project.root_scope_id
-    last_rank = 0
-    for kind, name in ref.segments():
-        rank = SCOPE_ORDER.index(kind)
-        if rank <= last_rank:
-            raise ValidationFailedError("scope segments must follow project, user, agent, session order")
-        last_rank = rank
-        lookup = (project.id, parent, kind.value, name)
-        row = conn.execute(
-            "SELECT id FROM scopes WHERE project_id = %s AND parent_id = %s AND kind = %s AND name = %s", lookup
-        ).fetchone()
-        if row is None and create:
-            row = conn.execute(
-                "INSERT INTO scopes (project_id, parent_id, kind, name) VALUES (%s, %s, %s, %s) "
-                "ON CONFLICT DO NOTHING RETURNING id",
-                lookup,
-            ).fetchone()
-            if row is None:
-                row = conn.execute(
-                    "SELECT id FROM scopes WHERE project_id = %s AND parent_id = %s AND kind = %s AND name = %s",
-                    lookup,
-                ).fetchone()
-        if row is None:
+_WALK = (
+    "WITH RECURSIVE wanted AS ("
+    " SELECT w.kind, w.name, w.n FROM unnest(%s::scope_kind[], %s::text[]) WITH ORDINALITY AS w(kind, name, n)"
+    "), walk AS ("
+    " SELECT %s::uuid AS id, 0::bigint AS n"
+    " UNION ALL SELECT s.id, w.n FROM walk JOIN wanted w ON w.n = walk.n + 1"
+    " JOIN scopes s ON s.project_id = %s AND s.parent_id = walk.id AND s.kind = w.kind AND s.name = w.name"
+    ") SELECT id FROM walk ORDER BY n"
+)
+
+
+def resolve_visible(conn: Connection, project: Project, ref: ScopeRef, *, create: bool) -> list[UUID]:
+    segments = ref.segments()
+    rows = conn.execute(
+        _WALK,
+        ([kind.value for kind, _ in segments], [name for _, name in segments], project.root_scope_id, project.id),
+    ).fetchall()
+    path: list[UUID] = [row["id"] for row in rows]
+    for kind, name in segments[len(path) - 1 :]:
+        if not create:
             raise NotFoundError(f"scope {kind.value}={name!r} does not exist yet")
-        parent = row["id"]
-    return parent
+        lookup = (project.id, path[-1], kind.value, name)
+        row = conn.execute(
+            "INSERT INTO scopes (project_id, parent_id, kind, name) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING RETURNING id",
+            lookup,
+        ).fetchone()
+        if row is None:
+            row = fetch_one(
+                conn,
+                "SELECT id FROM scopes WHERE project_id = %s AND parent_id = %s AND kind = %s AND name = %s",
+                lookup,
+            )
+        path.append(row["id"])
+    return path[::-1]
+
+
+def resolve_scope(conn: Connection, project: Project, ref: ScopeRef, *, create: bool) -> UUID:
+    return resolve_visible(conn, project, ref, create=create)[0]
 
 
 def ancestor_of_kind(conn: Connection, scope_id: UUID, kind: ScopeKind) -> UUID:

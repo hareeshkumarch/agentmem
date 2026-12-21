@@ -56,6 +56,7 @@ def test_search_channels_are_children_of_the_search_span(
     channels = named(finished, "agentmem.search.channel")
     assert sorted(str(span.attributes["agentmem.channel"]) for span in channels if span.attributes) == [
         "entity",
+        "linked",
         "text",
         "vector",
     ]

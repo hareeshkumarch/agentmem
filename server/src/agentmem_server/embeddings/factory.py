@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from agentmem_server.config import EmbeddingSettings
 from agentmem_server.embeddings.base import Embedder
+from agentmem_server.embeddings.cache import CachingEmbedder
 from agentmem_server.embeddings.fastembed_provider import FastEmbedEmbedder
 from agentmem_server.embeddings.hashing import HashingEmbedder
 from agentmem_server.embeddings.openai_compatible import OpenAICompatibleEmbedder
@@ -9,7 +10,10 @@ from agentmem_server.telemetry import TracedEmbedder
 
 
 def build_embedder(settings: EmbeddingSettings) -> Embedder:
-    return TracedEmbedder(_provider(settings))
+    traced = TracedEmbedder(_provider(settings))
+    if settings.cache_entries == 0:
+        return traced
+    return CachingEmbedder(traced, settings.cache_entries)
 
 
 def _provider(settings: EmbeddingSettings) -> Embedder:

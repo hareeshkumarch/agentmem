@@ -11,7 +11,7 @@ from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import list_entities
 from agentmem_server.store.episodes import get_episode, list_episodes
 from agentmem_server.store.predicates import predicate_name
-from agentmem_server.store.scopes import Project, list_scopes, resolve_scope, visible_scope_ids
+from agentmem_server.store.scopes import Project, list_scopes, resolve_visible
 
 
 class BrowseService:
@@ -70,7 +70,7 @@ class BrowseService:
 
     def _visible[T](self, project: Project, scope: ScopeRef, read: Callable[[Connection, list[UUID]], T]) -> T:
         with self._rt.db.connection(project.id) as conn:
-            visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
+            visible = resolve_visible(conn, project, scope, create=False)
             result = read(conn, visible)
             conn.rollback()
         return result

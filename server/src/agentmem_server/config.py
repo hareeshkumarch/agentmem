@@ -20,6 +20,7 @@ class EmbeddingSettings(BaseSettings):
     timeout_seconds: float = 30.0
     hashing_dimensions: int = 512
     hashing_ngram_sizes: tuple[int, ...] = (3, 4, 5)
+    cache_entries: int = Field(default=4096, ge=0)
 
 
 class ExtractionSettings(BaseSettings):
@@ -69,6 +70,8 @@ class RetrievalSettings(BaseSettings):
 
     candidate_pool: int = 50
     rrf_k: int = 60
+    link_seed_facts: int = Field(default=5, ge=0)
+    link_damping: float = Field(default=0.7, gt=0.0, le=1.0)
     confidence_weight: float = 0.005
     recency_weight: float = 0.005
     recency_half_life_days: float = 30.0

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence, Sized
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -12,7 +12,7 @@ from agentmem_server.config import RetrievalSettings
 from agentmem_server.db.pool import Connection, vector_param
 from agentmem_server.domain.models import FactFilter, FactView, TimeFilter
 from agentmem_server.domain.reads import SearchHit
-from agentmem_server.retrieval.fusion import recency_factor, reciprocal_rank_fusion
+from agentmem_server.retrieval.fusion import FusedCandidate, recency_factor, reciprocal_rank_fusion
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
@@ -192,8 +192,26 @@ def _entity_ranked(
     return [row["id"] for row in rows]
 
 
-def _traced_channel(name: str, task: Callable[[Connection], list[UUID]]) -> Callable[[Connection], list[UUID]]:
-    def run_channel(channel: Connection) -> list[UUID]:
+def _linked_ranked(
+    conn: Connection,
+    visible: Sequence[UUID],
+    clause: fact_store.Clause,
+    targets: Sequence[UUID],
+    query: str,
+    limit: int,
+) -> list[tuple[UUID, UUID]]:
+    where, params = clause.where, list(clause.params)
+    rows = conn.execute(
+        "SELECT f.id, f.subject_id FROM facts f WHERE f.scope_id = ANY(%s) AND f.subject_id = ANY(%s) AND "
+        f"{where} ORDER BY array_position(%s::uuid[], f.subject_id), word_similarity(%s, f.statement) DESC, "
+        "f.last_confirmed_at DESC, f.id LIMIT %s",
+        [list(visible), list(targets), *params, list(targets), query, limit],
+    ).fetchall()
+    return [(row["id"], row["subject_id"]) for row in rows]
+
+
+def _traced_channel[T: Sized](name: str, task: Callable[[Connection], T]) -> Callable[[Connection], T]:
+    def run_channel(channel: Connection) -> T:
         with tracer.start_as_current_span("agentmem.search.channel") as span:
             span.set_attribute("agentmem.channel", name)
             found = task(channel)
@@ -255,18 +273,37 @@ def search_facts(
     ranked = run(traced) if run is not None else {name: task(conn) for name, task in traced.items()}
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     fields = fact_store.rank_fields(conn, list(fused))
-    scored: list[tuple[float, UUID]] = []
-    for fact_id, candidate in fused.items():
-        found = fields.get(fact_id)
-        if found is None:
-            continue
-        nudged = (
-            candidate.rrf
+
+    bonus: dict[UUID, float] = {}
+
+    def score(fact_id: UUID) -> float:
+        found = fields[fact_id]
+        direct = fused[fact_id].rrf if fact_id in fused else 0.0
+        return (
+            direct
+            + bonus.get(fact_id, 0.0)
             + settings.confidence_weight * found.confidence
             + settings.recency_weight
             * recency_factor(found.last_confirmed_at, reference_time, settings.recency_half_life_days)
         )
-        scored.append((nudged, fact_id))
+
+    if settings.link_seed_facts > 0:
+        ordered = sorted((fact_id for fact_id in fused if fact_id in fields), key=lambda fid: (-score(fid), str(fid)))
+        strength: dict[UUID, float] = {}
+        for fact_id in ordered[: settings.link_seed_facts]:
+            target = fields[fact_id].object_entity_id
+            if target is not None and target not in strength:
+                strength[target] = fused[fact_id].rrf
+        if strength:
+            targets = list(strength)
+            linked = _traced_channel(
+                "linked", lambda channel: _linked_ranked(channel, visible, clause, targets, query, pool)
+            )(conn)
+            for fact_id, subject_id in linked:
+                bonus[fact_id] = max(bonus.get(fact_id, 0.0), settings.link_damping * strength[subject_id])
+                fused.setdefault(fact_id, FusedCandidate(fact_id)).matched_by.append("linked")
+            fields.update(fact_store.rank_fields(conn, [fact_id for fact_id, _ in linked if fact_id not in fields]))
+    scored = [(score(fact_id), fact_id) for fact_id in fused if fact_id in fields]
     scored.sort(key=lambda pair: (-pair[0], str(pair[1])))
     chosen = _distinct(scored, fields) if distinct else scored
     top = chosen[:k]

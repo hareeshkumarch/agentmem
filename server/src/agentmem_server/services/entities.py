@@ -14,7 +14,7 @@ from agentmem_server.domain.values import stable_lock_key
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.entities import get_entity
 from agentmem_server.store.log import WriteContext, record_operation
-from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
+from agentmem_server.store.scopes import Project, resolve_visible
 
 
 def _merge_conflicts(conn: Connection, source_id: UUID, target_id: UUID) -> list[str]:
@@ -35,7 +35,7 @@ class EntityService:
 
     def candidates(self, project: Project, scope: ScopeRef, entity_id: UUID | None) -> list[EntityCandidate]:
         with self._rt.db.connection(project.id) as conn:
-            visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
+            visible = resolve_visible(conn, project, scope, create=False)
             params: list[Any] = [visible, visible]
             filter_sql = ""
             if entity_id is not None:
@@ -67,7 +67,7 @@ class EntityService:
             raise ValidationFailedError("an entity cannot be merged into itself")
         try:
             with self._rt.db.transaction(project.id) as conn:
-                visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
+                visible = resolve_visible(conn, project, scope, create=False)
                 source = get_entity(conn, source_id, visible)
                 target = get_entity(conn, target_id, visible)
                 for entity_id in sorted([source_id, target_id], key=str):

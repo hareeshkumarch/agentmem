@@ -203,6 +203,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
                 vector_index=args.vector_index,
                 vector_index_min_rows=0,
                 fuzzy_statements=args.fuzzy_statements,
+                link_seed_facts=args.link_seed_facts,
             ),
         }
     )
@@ -265,6 +266,7 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "vector_index": args.vector_index,
             "reader_pool": args.reader_pool,
             "fuzzy_statements": args.fuzzy_statements,
+            "link_seed_facts": args.link_seed_facts,
             "vector_query_uses_index": plan_uses_index(runtime, project, scope, texts[0]),
             "iterative_index_scan": runtime.vector_indexes.iterative_scan,
             "index_precision": _precision_of(runtime),
@@ -299,6 +301,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--reader-pool", type=int, default=8, help="0 runs search channels one after another")
     parser.add_argument("--fuzzy-statements", action="store_true", help="also run whole-statement fuzzy matching")
+    parser.add_argument(
+        "--link-seed-facts", type=int, default=5, help="top results whose object entity is followed; 0 turns it off"
+    )
     parser.add_argument("--keep", action="store_true")
     parser.add_argument(
         "--reuse", help="database URL kept by an earlier --keep run; skips seeding and only measures reads"

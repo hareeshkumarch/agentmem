@@ -32,7 +32,7 @@ from agentmem_server.domain.values import content_hash, display_value, normalize
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.fences import add_fences
 from agentmem_server.store.log import WriteContext, record_operation
-from agentmem_server.store.scopes import Project, resolve_scope, subtree_scope_ids, visible_scope_ids
+from agentmem_server.store.scopes import Project, resolve_visible, subtree_scope_ids
 from agentmem_server.telemetry import traced
 
 LIMITATIONS = (
@@ -140,8 +140,8 @@ class EraseService:
         return self._rt.embed_many(texts) if texts else {}
 
     def _plan(self, conn: Connection, project: Project, scope: ScopeRef, request: EraseRequest) -> ErasePlan:
-        scope_id = resolve_scope(conn, project, scope, create=False)
-        visible = visible_scope_ids(conn, scope_id)
+        visible = resolve_visible(conn, project, scope, create=False)
+        scope_id = visible[0]
         subtree = subtree_scope_ids(conn, scope_id)
         reachable = list(dict.fromkeys([*visible, *subtree]))
         plan = ErasePlan(scope_id=scope_id, scan_scopes=list(subtree))

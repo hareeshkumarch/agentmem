@@ -27,7 +27,6 @@ from agentmem_server.domain.inputs import (
     RetractionInput,
 )
 from agentmem_server.domain.models import EntityRef, PredicateView, ScopeRef, WriteResult
-from agentmem_server.domain.policy import PolicyView
 from agentmem_server.domain.values import (
     coerce_value,
     display_value,
@@ -44,7 +43,8 @@ from agentmem_server.store import predicates as predicate_store
 from agentmem_server.store.entities import get_entity, resolve_or_create_entity
 from agentmem_server.store.episodes import store_episode
 from agentmem_server.store.log import WriteContext, record_operation
-from agentmem_server.store.scopes import Project, ancestor_of_kind, resolve_scope, visible_scope_ids
+from agentmem_server.store.policies import current_policy
+from agentmem_server.store.scopes import Project, ancestor_of_kind, resolve_visible, visible_scope_ids
 from agentmem_server.telemetry import traced
 
 DIRECT_EXTRACTOR_VERSION = "direct-api/1"
@@ -70,9 +70,8 @@ class WriteService:
         self._rt = runtime
         self._policies = PolicyService(runtime)
 
-    def _prepare(self, project: Project, scope: ScopeRef, data: FactInput, policy: PolicyView) -> _Prepared:
+    def _prepare(self, project: Project, scope: ScopeRef, data: FactInput) -> _Prepared:
         name = predicate_store.predicate_name(data.predicate)
-        self._policies.enforce(policy, name, data.confidence, data.origin)
         names = self._lookup_names(project, scope, data)
         draft = data.statement or _default_statement(
             names.subject, name, _input_display(data, names), negate=data.negate
@@ -84,9 +83,10 @@ class WriteService:
 
     @traced("agentmem.remember")
     def remember(self, project: Project, scope: ScopeRef, data: FactInput, ctx: WriteContext) -> WriteResult:
-        prepared = self._prepare(project, scope, data, self._policies.current(project))
+        prepared = self._prepare(project, scope, data)
         vectors = self._rt.embed_many(prepared.texts)
         with self._rt.db.transaction(project.id) as conn:
+            self._policies.enforce(current_policy(conn, project.id), prepared.name, data.confidence, data.origin)
             return ctx.finish(conn, self._remember_in(conn, project, scope, prepared, vectors, ctx))
 
     @traced("agentmem.remember_many")
@@ -103,7 +103,10 @@ class WriteService:
         failures: dict[int, AgentMemError] = {}
         for index, item in enumerate(items):
             try:
-                prepared.append(self._prepare(project, scope, item, policy))
+                self._policies.enforce(
+                    policy, predicate_store.predicate_name(item.predicate), item.confidence, item.origin
+                )
+                prepared.append(self._prepare(project, scope, item))
             except AgentMemError as exc:
                 if atomic:
                     message = f"fact {index} failed, so nothing in the batch was written: {exc}"
@@ -158,8 +161,8 @@ class WriteService:
     ) -> WriteResult:
         data, name, names = prepared.data, prepared.name, prepared.names
         model = self._rt.embedder.model_id
-        scope_id = resolve_scope(conn, project, scope, create=True)
-        visible = visible_scope_ids(conn, scope_id)
+        visible = resolve_visible(conn, project, scope, create=True)
+        scope_id = visible[0]
         predicate = self._ensure_predicate(
             conn, project, name, data.cardinality, vectors[predicate_text(name, "")], ctx
         )
@@ -224,8 +227,7 @@ class WriteService:
     ) -> WriteResult:
         model = self._rt.embedder.model_id
         with self._rt.db.connection(project.id) as conn:
-            caller = resolve_scope(conn, project, scope, create=False)
-            fact = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, caller))
+            fact = fact_store.get_fact(conn, fact_id, resolve_visible(conn, project, scope, create=False))
             if fact.superseded_at is not None or fact.status is not FactStatus.ASSERTED:
                 raise ConflictError("only a current, asserted fact can be published")
             target_scope = ancestor_of_kind(conn, fact.scope_id, target_kind)
@@ -334,11 +336,11 @@ class WriteService:
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext
     ) -> WriteResult:
         with self._rt.db.connection(project.id) as conn:
-            scope_id = resolve_scope(conn, project, scope, create=False)
-            target = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, scope_id))
+            visible = resolve_visible(conn, project, scope, create=False)
+            target = fact_store.get_fact(conn, fact_id, visible)
             object_name = None
             if data.object.entity_id is not None:
-                object_name = get_entity(conn, data.object.entity_id, visible_scope_ids(conn, scope_id)).name
+                object_name = get_entity(conn, data.object.entity_id, visible).name
             conn.rollback()
         names = _Names(subject=target.subject.name, object_entity=data.object.entity or object_name)
         value = "" if data.object.value is None else str(data.object.value)
@@ -413,8 +415,7 @@ class WriteService:
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: RetractionInput, ctx: WriteContext
     ) -> WriteResult:
         with self._rt.db.transaction(project.id) as conn:
-            scope_id = resolve_scope(conn, project, scope, create=False)
-            target = fact_store.get_fact(conn, fact_id, visible_scope_ids(conn, scope_id))
+            target = fact_store.get_fact(conn, fact_id, resolve_visible(conn, project, scope, create=False))
             predicate = predicate_store.require_predicate(conn, project.id, target.predicate)
             content = data.source_text or f"Retracted: {target.statement}"
             episode = store_episode(
@@ -475,8 +476,7 @@ class WriteService:
         needs_object = data.object is not None and data.object.entity_id is not None
         if needs_subject or needs_object:
             with self._rt.db.connection(project.id) as conn:
-                scope_id = resolve_scope(conn, project, scope, create=False)
-                visible = visible_scope_ids(conn, scope_id)
+                visible = resolve_visible(conn, project, scope, create=False)
                 if needs_subject and data.subject_id is not None:
                     subject = get_entity(conn, data.subject_id, visible).name
                 if needs_object and data.object is not None and data.object.entity_id is not None:

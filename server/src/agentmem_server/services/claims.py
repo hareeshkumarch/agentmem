@@ -134,10 +134,9 @@ def apply_claim(
     except ResolutionError as exc:
         raise ConflictError(str(exc)) from exc
     try:
-        with conn.transaction():
-            touched, result_id = _apply_actions(
-                conn, decision, claim, source, project_id, scope_id, model, {row["id"]: row for row in rows}, stamp
-            )
+        touched, result_id = _apply_actions(
+            conn, decision, claim, source, project_id, scope_id, model, {row["id"]: row for row in rows}, stamp
+        )
     except psycopg.errors.ExclusionViolation as exc:
         raise ConflictError(f"writing {claim.predicate.name!r} would leave two current values for one subject") from exc
     record_operation(

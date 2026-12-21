@@ -121,7 +121,7 @@ class EntityService:
                     conn,
                     project_id=project.id,
                     scope_id=None,
-                    kind=OperationKind.ENTITY_MERGE.value,
+                    kind=OperationKind.ENTITY_MERGE,
                     rule=f"entity_merge: {source.name} merged into {target.name}",
                     ctx=ctx,
                     payload={
@@ -191,7 +191,7 @@ class EntityService:
                     conn,
                     project_id=project.id,
                     scope_id=None,
-                    kind=OperationKind.ENTITY_SPLIT.value,
+                    kind=OperationKind.ENTITY_SPLIT,
                     rule=f"entity_split: {source_row['name']} restored",
                     ctx=ctx,
                     payload={"merge_operation_id": str(merge_operation_id), "source_id": str(source_id)},

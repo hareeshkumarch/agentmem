@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import Depends, Header, Query, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from agentmem_server.domain.errors import AuthenticationError, RateLimitedError, ValidationFailedError
-from agentmem_server.domain.models import ScopeRef
+from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.services.browse import BrowseService
 from agentmem_server.services.changes import ChangeService
 from agentmem_server.services.entities import EntityService
 from agentmem_server.services.erase import EraseService
+from agentmem_server.services.expiry import ExpiryService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.inspect import InspectService
 from agentmem_server.services.jobs import JobService
 from agentmem_server.services.policy import PolicyService
+from agentmem_server.services.predicates import PredicateService
 from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
@@ -34,6 +40,9 @@ class Services:
         self.jobs = JobService(runtime)
         self.changes = ChangeService(runtime)
         self.policy = PolicyService(runtime)
+        self.predicates = PredicateService(runtime)
+        self.browse = BrowseService(runtime)
+        self.expiry = ExpiryService(runtime)
 
 
 def get_services(request: Request) -> Services:
@@ -99,3 +108,17 @@ def get_scope_query(
 
 
 ScopeQueryDep = Annotated[ScopeRef, Depends(get_scope_query)]
+
+
+def get_time_query(
+    as_of: datetime | None = None, known_at: datetime | None = None, include_history: bool = False
+) -> TimeFilter:
+    try:
+        return TimeFilter(as_of=as_of, known_at=known_at, include_history=include_history)
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("query", *error["loc"])} for error in exc.errors(include_url=False)]
+        ) from exc
+
+
+TimeQueryDep = Annotated[TimeFilter, Depends(get_time_query)]

@@ -245,7 +245,7 @@ class IngestService:
                 conn,
                 project_id=project.id,
                 scope_id=scope_id,
-                kind=OperationKind.EPISODE.value,
+                kind=OperationKind.EPISODE,
                 rule=f"episode: {data.kind.value} stored",
                 ctx=ctx,
                 payload={
@@ -434,7 +434,7 @@ class IngestService:
             conn,
             project_id=project.id,
             scope_id=None,
-            kind=OperationKind.PREDICATE.value,
+            kind=OperationKind.PREDICATE,
             rule=f"predicate: {item.predicate_name} inferred {cardinality.value}",
             ctx=ctx,
             payload={"predicate": item.predicate_name},

@@ -6,14 +6,10 @@ from fastapi import APIRouter, Query
 
 from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.api.errors import ERROR_RESPONSES
+from agentmem_server.api.schemas import VersionView
 from agentmem_server.domain.changes import ChangePage
-from agentmem_server.domain.models import Model
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
-
-
-class VersionView(Model):
-    memory_version: str
 
 
 @router.get("/version", response_model=VersionView)

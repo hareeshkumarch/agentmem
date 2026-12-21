@@ -69,3 +69,17 @@ def test_error_shapes_are_published_in_the_openapi_schema(client: TestClient):
     responses = schema["paths"]["/v1/search"]["post"]["responses"]
     assert {"401", "404", "409", "422", "429", "500", "503"} <= set(responses)
     assert responses["422"]["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
+
+
+def test_time_query_conflicts_are_request_errors(client: TestClient, api_key: str):
+    both = client.get(
+        "/v1/facts",
+        headers=_headers(api_key),
+        params={"as_of": "2026-01-01T00:00:00Z", "include_history": "true"},
+    )
+    assert both.status_code == 422
+    assert both.json()["error"]["code"] == "validation_failed"
+    assert both.json()["error"]["details"][0]["location"][0] == "query"
+    naive = client.get("/v1/facts", headers=_headers(api_key), params={"as_of": "2026-01-01T00:00:00"})
+    assert naive.status_code == 422
+    assert naive.json()["error"]["code"] == "validation_failed"

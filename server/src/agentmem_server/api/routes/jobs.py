@@ -8,7 +8,7 @@ from fastapi import APIRouter, Query, Response, status
 from agentmem_server.api.deps import ProjectDep, ServicesDep
 from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
-from agentmem_server.api.routes.memory import EpisodeBody
+from agentmem_server.api.schemas import EpisodeBody
 from agentmem_server.domain.jobs import JobStatus, JobView
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)

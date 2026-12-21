@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID
 
 from agentmem_server.db.pool import Connection
+from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.errors import NotFoundError
 from agentmem_server.domain.inspection import (
     EntityTimeline,
@@ -115,7 +116,7 @@ class InspectService:
         self,
         project: Project,
         *,
-        kind: str | None,
+        kind: OperationKind | None,
         run_id: str | None,
         rule_prefix: str | None,
         fact_id: UUID | None,
@@ -126,7 +127,7 @@ class InspectService:
         params: list[Any] = [project.id]
         if kind is not None:
             clauses.append("kind = %s")
-            params.append(kind)
+            params.append(kind.value)
         if run_id is not None:
             clauses.append("run_id = %s")
             params.append(run_id)

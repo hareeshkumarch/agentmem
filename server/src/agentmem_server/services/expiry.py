@@ -5,9 +5,14 @@ from uuid import UUID
 
 from agentmem_server.db.pool import Connection
 from agentmem_server.domain.enums import EndReason, FactStatus, OperationKind
+from agentmem_server.domain.models import ScopeRef
 from agentmem_server.domain.values import stable_lock_key
+from agentmem_server.domain.writes import ExpiryResult
+from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import facts as fact_store
+from agentmem_server.store.idempotency import purge_expired
 from agentmem_server.store.log import WriteContext, record_operation
+from agentmem_server.store.scopes import Project, resolve_scope, subtree_scope_ids
 
 _DUE = (
     "SELECT f.id, f.scope_id, f.subject_id, f.predicate, "
@@ -51,7 +56,7 @@ def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID],
             conn,
             project_id=project_id,
             scope_id=row["scope_id"],
-            kind=OperationKind.EXPIRE.value,
+            kind=OperationKind.EXPIRE,
             rule=f"expire: {row['predicate']} has a time to live",
             ctx=WriteContext(actor="expiry", run_id=ctx.run_id, step=ctx.step, parent_run_id=ctx.parent_run_id),
             fact_ids=[row["id"], version],
@@ -59,3 +64,15 @@ def sweep_expired(conn: Connection, project_id: UUID, scope_ids: Sequence[UUID],
         )
         expired.append(row["id"])
     return expired
+
+
+class ExpiryService:
+    def __init__(self, runtime: Runtime) -> None:
+        self._rt = runtime
+
+    def expire(self, project: Project, scope: ScopeRef, ctx: WriteContext) -> ExpiryResult:
+        with self._rt.db.transaction(project.id) as conn:
+            scope_ids = subtree_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
+            expired = sweep_expired(conn, project.id, scope_ids, ctx)
+            purged = purge_expired(conn, project.id, self._rt.settings.idempotency_retention_hours)
+        return ExpiryResult(expired_fact_ids=expired, purged_idempotency_keys=purged)

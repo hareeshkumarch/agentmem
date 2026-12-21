@@ -12,8 +12,8 @@ from agentmem_server.domain.reads import ContextRequest, SearchRequest
 from agentmem_server.services.erase import EraseService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.inspect import InspectService
+from agentmem_server.services.predicates import PredicateService
 from agentmem_server.services.reads import ReadService
-from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
 
 from .helpers import USER, current, displays, remember
@@ -99,8 +99,7 @@ def test_fact_history_and_timeline(runtime, project):
 
 
 def test_ttl_expiry(runtime, project):
-    writes = WriteService(runtime)
-    writes.register_predicate(
+    PredicateService(runtime).register(
         project, PredicateInput(name="working_on", cardinality=Cardinality.MANY, ttl_seconds=86400), WriteContext()
     )
     remember(

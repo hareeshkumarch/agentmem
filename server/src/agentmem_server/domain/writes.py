@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from agentmem_server.domain.models import Model, WriteResult
 
 
@@ -15,3 +17,8 @@ class BatchResult(Model):
     items: list[BatchItem]
     applied: int
     atomic: bool
+
+
+class ExpiryResult(Model):
+    expired_fact_ids: list[UUID]
+    purged_idempotency_keys: int

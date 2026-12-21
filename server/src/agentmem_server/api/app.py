@@ -13,7 +13,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from agentmem_server import telemetry
 from agentmem_server.api.deps import Services
 from agentmem_server.api.errors import install_error_handlers
-from agentmem_server.api.routes import admin, changes, inspect, jobs, memory
+from agentmem_server.api.routes import (
+    changes,
+    entities,
+    erasure,
+    inspect,
+    jobs,
+    maintenance,
+    memory,
+    policy,
+    predicates,
+    project,
+)
 from agentmem_server.config import Settings, get_settings
 from agentmem_server.db.pool import Database
 from agentmem_server.embeddings.factory import build_embedder
@@ -99,7 +110,12 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
 
     app.include_router(memory.router)
     app.include_router(inspect.router)
-    app.include_router(admin.router)
+    app.include_router(entities.router)
+    app.include_router(predicates.router)
+    app.include_router(erasure.router)
+    app.include_router(policy.router)
+    app.include_router(maintenance.router)
+    app.include_router(project.router)
     app.include_router(jobs.router)
     app.include_router(changes.router)
     return app

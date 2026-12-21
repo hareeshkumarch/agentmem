@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from agentmem_server.domain.enums import (
     Cardinality,
@@ -13,12 +13,13 @@ from agentmem_server.domain.enums import (
     EndReason,
     EpisodeKind,
     FactStatus,
+    OperationKind,
     PredicateOrigin,
     ScopeKind,
     TimePrecision,
     ValueType,
 )
-from agentmem_server.domain.values import ScalarValue
+from agentmem_server.domain.values import ScalarValue, ensure_aware
 
 
 class Model(BaseModel):
@@ -136,7 +137,7 @@ class OperationView(Model):
     id: UUID
     seq: int
     scope_id: UUID | None
-    kind: str
+    kind: OperationKind
     actor: str
     run_id: str | None
     step: int | None
@@ -167,6 +168,11 @@ class TimeFilter(Model):
     as_of: datetime | None = None
     known_at: datetime | None = None
     include_history: bool = False
+
+    @field_validator("as_of", "known_at")
+    @classmethod
+    def _aware(cls, value: datetime | None) -> datetime | None:
+        return ensure_aware(value) if value is not None else None
 
     @model_validator(mode="after")
     def _history_excludes_points(self) -> TimeFilter:

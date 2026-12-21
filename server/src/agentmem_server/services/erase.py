@@ -507,7 +507,7 @@ class EraseService:
             conn,
             project_id=project.id,
             scope_id=plan.scope_id if plan.scope_id not in plan.scope_ids else None,
-            kind=OperationKind.ERASE.value,
+            kind=OperationKind.ERASE,
             rule=f"erase: {request.target.value} requested",
             ctx=ctx,
             fact_ids=sorted(plan.fact_ids),

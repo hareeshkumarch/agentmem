@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from uuid import UUID
 
-from agentmem_server.domain.enums import Cardinality, EndReason, FactStatus, Polarity
+from agentmem_server.domain.enums import Cardinality, EndReason, FactStatus, OperationKind, Polarity
 
 ObjectKey = Hashable
 
@@ -88,7 +88,7 @@ Action = Reinforce | Insert | CloseVersion | Retract | Reopen | Contest
 
 @dataclass(frozen=True)
 class Decision:
-    rule: str
+    rule: OperationKind
     explanation: str
     actions: tuple[Action, ...] = field(default_factory=tuple)
 
@@ -142,7 +142,7 @@ def _next_start(facts: Sequence[ExistingFact], instant: datetime) -> datetime | 
     return min(starts) if starts else None
 
 
-def _reinforce(fact: ExistingFact, candidate: Candidate, rule: str, explanation: str) -> Decision:
+def _reinforce(fact: ExistingFact, candidate: Candidate, rule: OperationKind, explanation: str) -> Decision:
     return Decision(
         rule=rule,
         explanation=explanation,
@@ -200,7 +200,7 @@ def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decisio
     if same is not None and candidate.valid_from is not None and _starts_later(candidate.valid_from, same):
         return _restate(same, candidate.valid_from)
     if same is not None:
-        return _reinforce(same, candidate, "reinforce", "the same value is already current")
+        return _reinforce(same, candidate, OperationKind.REINFORCE, "the same value is already current")
     if candidate.valid_from is not None:
         start = candidate.valid_from
         later = [
@@ -210,7 +210,7 @@ def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decisio
         ]
         if later:
             return Decision(
-                rule="backfill",
+                rule=OperationKind.BACKFILL,
                 explanation="the same value is already stored from a later date, so this period ends where it starts",
                 actions=(
                     Insert(
@@ -219,7 +219,7 @@ def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decisio
                 ),
             )
     return Decision(
-        rule="add",
+        rule=OperationKind.ADD,
         explanation="many-valued predicate: the new value is stored alongside the others",
         actions=(Insert(FactStatus.ASSERTED, candidate.valid_from, None, from_observed_time=False),),
     )
@@ -227,7 +227,7 @@ def _resolve_many(candidate: Candidate, live: Sequence[ExistingFact]) -> Decisio
 
 def _restate(same: ExistingFact, start: datetime) -> Decision:
     return Decision(
-        rule="restate",
+        rule=OperationKind.RESTATE,
         explanation="the same value was stated again from a later date, so that date starts its own period",
         actions=(
             CloseVersion(same.id, start, EndReason.RESTATED),
@@ -243,10 +243,10 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
     if same is not None and candidate.valid_from is not None and _starts_later(candidate.valid_from, same):
         return _restate(same, candidate.valid_from)
     if same is not None:
-        return _reinforce(same, candidate, "reinforce", "the same value is already current")
+        return _reinforce(same, candidate, OperationKind.REINFORCE, "the same value is already current")
     if not asserted:
         return Decision(
-            rule="add",
+            rule=OperationKind.ADD,
             explanation="no current value for this single-valued predicate",
             actions=(Insert(FactStatus.ASSERTED, candidate.valid_from, None, from_observed_time=False),),
         )
@@ -259,12 +259,12 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         end, reason, demoted = _until_stronger(candidate, asserted, instant)
         if end is None and not demoted:
             return Decision(
-                rule="add",
+                rule=OperationKind.ADD,
                 explanation="every earlier value had already ended before this one starts",
                 actions=(Insert(FactStatus.ASSERTED, instant, None, from_observed_time=from_observed),),
             )
         return Decision(
-            rule="backfill",
+            rule=OperationKind.BACKFILL,
             explanation=_with_demotions(
                 "the value is dated before the current one, so it is stored as history", demoted
             ),
@@ -277,7 +277,7 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
         if candidate.outranks(covering) and candidate.trust > covering.trust:
             end, reason, demoted = _until_stronger(candidate, asserted, instant)
             return Decision(
-                rule="override",
+                rule=OperationKind.OVERRIDE,
                 explanation=_with_demotions(
                     "a more trusted source gives a different value for the same period", demoted
                 ),
@@ -305,7 +305,7 @@ def _resolve_one(candidate: Candidate, live: Sequence[ExistingFact]) -> Decision
             from_observed,
             "a less trusted source disagrees with the current value, so it is kept as contested",
         )
-    rule = "supersede" if covering.valid_to is None else "backfill"
+    rule = OperationKind.SUPERSEDE if covering.valid_to is None else OperationKind.BACKFILL
     explanation = (
         "single-valued predicate: the new value replaces the current one from its start time"
         if covering.valid_to is None
@@ -368,9 +368,11 @@ def _hold(
 ) -> Decision:
     already = _matching_row(contested, candidate.object_key, instant)
     if already is not None:
-        return _reinforce(already, candidate, "reinforce_contested", "the same contested value was seen again")
+        return _reinforce(
+            already, candidate, OperationKind.REINFORCE_CONTESTED, "the same contested value was seen again"
+        )
     return Decision(
-        rule="hold",
+        rule=OperationKind.HOLD,
         explanation=explanation,
         actions=(Insert(FactStatus.CONTESTED, instant, valid_to, from_observed_time=from_observed),),
     )
@@ -406,14 +408,14 @@ def _resolve_negation(
         targets = targets[:1]
     if not targets:
         return Decision(
-            rule="negate_unmatched",
+            rule=OperationKind.NEGATE_UNMATCHED,
             explanation="nothing current matches the negated claim; the ending is kept for values that arrive later",
             actions=record,
         )
     allowed = [fact for fact in targets if candidate.outranks(fact)]
     if not allowed:
         return Decision(
-            rule="negate_held",
+            rule=OperationKind.NEGATE_HELD,
             explanation="the negation comes from a less trusted source than the current value",
         )
     actions: list[Action] = []
@@ -422,7 +424,9 @@ def _resolve_negation(
             actions.append(Retract(fact.id))
         else:
             actions.append(CloseVersion(fact.id, instant, EndReason.NEGATED))
-    return Decision(rule="close", explanation="the claim stopped being true", actions=(*tuple(actions), *record))
+    return Decision(
+        rule=OperationKind.CLOSE, explanation="the claim stopped being true", actions=(*tuple(actions), *record)
+    )
 
 
 def _resolve_value_correction(
@@ -455,7 +459,7 @@ def _resolve_explicit_correction(
         explanation = "the fact was never true"
         if reopened:
             explanation += "; the value it had cut short holds again"
-        return Decision(rule="retract", explanation=explanation, actions=(Retract(target.id), *reopened))
+        return Decision(rule=OperationKind.RETRACT, explanation=explanation, actions=(Retract(target.id), *reopened))
     if target.status is FactStatus.ENDED:
         raise ResolutionError("a statement that something stopped being true can be retracted but not given a value")
     asserted = [fact for fact in live if fact.status is FactStatus.ASSERTED]
@@ -615,7 +619,7 @@ def _correction_actions(
     )
     if same is not None:
         return Decision(
-            rule="correct",
+            rule=OperationKind.CORRECT,
             explanation="the wrong fact was retracted and the right value was already stored",
             actions=(
                 Retract(target.id),
@@ -623,7 +627,7 @@ def _correction_actions(
             ),
         )
     return Decision(
-        rule="correct",
+        rule=OperationKind.CORRECT,
         explanation="the wrong fact was retracted and replaced for the same period",
         actions=(
             Retract(target.id),

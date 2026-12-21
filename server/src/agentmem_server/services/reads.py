@@ -7,9 +7,8 @@ from functools import partial
 from uuid import UUID
 
 from agentmem_server.domain.errors import ProviderError
-from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.domain.models import ScopeRef
 from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
-from agentmem_server.domain.values import ensure_aware
 from agentmem_server.retrieval.packing import fact_line, pack
 from agentmem_server.retrieval.search import predecessors, search_facts
 from agentmem_server.services.expiry import sweep_expired
@@ -21,14 +20,6 @@ from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_i
 from agentmem_server.telemetry import traced
 
 logger = logging.getLogger("agentmem.reads")
-
-
-def _normalized(time: TimeFilter) -> TimeFilter:
-    return TimeFilter(
-        as_of=ensure_aware(time.as_of) if time.as_of else None,
-        known_at=ensure_aware(time.known_at) if time.known_at else None,
-        include_history=time.include_history,
-    )
 
 
 class ReadService:
@@ -57,7 +48,7 @@ class ReadService:
 
     @traced("agentmem.search")
     def search(self, project: Project, scope: ScopeRef, request: SearchRequest, ctx: WriteContext) -> SearchResponse:
-        time = _normalized(request.time)
+        time = request.time
         vector, degraded = self._query_vector(request.query)
         scope_id, visible = self._prepare(project, scope, ctx)
         with self._rt.db.snapshot(project.id) as conn:
@@ -88,12 +79,12 @@ class ReadService:
                 fact_ids=[hit.fact.id for hit in hits],
             )
             return SearchResponse(
-                hits=hits, read_id=str(read_id), memory_version=current_version(conn).encode(), degraded=degraded
+                hits=hits, read_id=read_id, memory_version=current_version(conn).encode(), degraded=degraded
             )
 
     @traced("agentmem.context")
     def context(self, project: Project, scope: ScopeRef, request: ContextRequest, ctx: WriteContext) -> ContextResponse:
-        time = _normalized(request.time)
+        time = request.time
         vector, degraded = self._query_vector(request.query)
         retrieval = self._rt.settings.retrieval
         reference = time.as_of or time.known_at or datetime.now(UTC)
@@ -149,5 +140,5 @@ class ReadService:
                 token_counter=self._rt.counter.name,
                 facts=chosen,
                 omitted=packed.omitted,
-                read_id=str(read_id),
+                read_id=read_id,
             )

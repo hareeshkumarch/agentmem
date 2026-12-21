@@ -8,6 +8,7 @@ from agentmem_server.domain.enums import Cardinality, DisplayStatus, EpisodeKind
 from agentmem_server.domain.errors import ConflictError, NotFoundError, ValidationFailedError
 from agentmem_server.domain.inputs import CorrectionInput, ObjectInput, PredicateInput, PredicatePatch, RetractionInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.services.predicates import PredicateService
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
 
@@ -182,13 +183,14 @@ def test_database_rejects_overlapping_current_values(runtime, project):
 
 
 def test_predicate_cardinality_change_is_checked(runtime, project):
-    writes = WriteService(runtime)
-    writes.register_predicate(project, PredicateInput(name="Hobby", cardinality=Cardinality.MANY), WriteContext())
+    PredicateService(runtime).register(
+        project, PredicateInput(name="Hobby", cardinality=Cardinality.MANY), WriteContext()
+    )
     remember(runtime, project, "hobby", value="chess", cardinality=None)
     remember(runtime, project, "hobby", value="cricket", cardinality=None)
     with pytest.raises(ConflictError):
-        writes.update_predicate(project, "hobby", PredicatePatch(cardinality=Cardinality.ONE), WriteContext())
-    view = writes.update_predicate(project, "hobby", PredicatePatch(ttl_seconds=3600), WriteContext())
+        PredicateService(runtime).update(project, "hobby", PredicatePatch(cardinality=Cardinality.ONE), WriteContext())
+    view = PredicateService(runtime).update(project, "hobby", PredicatePatch(ttl_seconds=3600), WriteContext())
     assert view.cardinality is Cardinality.MANY and view.ttl_seconds == 3600
 
 

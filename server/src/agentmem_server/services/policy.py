@@ -32,7 +32,7 @@ class PolicyService:
                 conn,
                 project_id=project.id,
                 scope_id=None,
-                kind=OperationKind.POLICY.value,
+                kind=OperationKind.POLICY,
                 rule=f"policy: version {view.version} saved",
                 ctx=ctx,
                 payload={"version": view.version, "policy": policy.model_dump(mode="json")},

@@ -7,42 +7,16 @@ from fastapi import APIRouter, Query
 
 from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.api.errors import ERROR_RESPONSES
-from agentmem_server.domain.entities import EntityCandidate
-from agentmem_server.domain.inspection import EntityTimeline, FactHistory, FactProvenance, RunSummary, StepView
-from agentmem_server.domain.models import EntityView, OperationView, ScopeView
-from agentmem_server.store.entities import list_entities
-from agentmem_server.store.scopes import list_scopes, resolve_scope, visible_scope_ids
+from agentmem_server.domain.enums import OperationKind
+from agentmem_server.domain.inspection import FactHistory, FactProvenance, RunSummary, StepView
+from agentmem_server.domain.models import OperationView, ScopeView
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 @router.get("/scopes", response_model=list[ScopeView])
 def scopes(services: ServicesDep, project: ProjectDep) -> list[ScopeView]:
-    with services.runtime.db.connection(project.id) as conn:
-        result = list_scopes(conn, project)
-        conn.rollback()
-    return result
-
-
-@router.get("/entities", response_model=list[EntityView])
-def entities(
-    services: ServicesDep,
-    project: ProjectDep,
-    scope: ScopeQueryDep,
-    q: str | None = None,
-    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[EntityView]:
-    with services.runtime.db.connection(project.id) as conn:
-        visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
-        result = list_entities(conn, visible, q, limit, offset)
-        conn.rollback()
-    return result
-
-
-@router.get("/entities/{entity_id}/timeline", response_model=EntityTimeline)
-def timeline(entity_id: UUID, services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep) -> EntityTimeline:
-    return services.inspect.entity_timeline(project, scope, entity_id)
+    return services.browse.scopes(project)
 
 
 @router.get("/facts/{fact_id}/history", response_model=FactHistory)
@@ -59,7 +33,7 @@ def provenance(fact_id: UUID, services: ServicesDep, project: ProjectDep, scope:
 def operations(
     services: ServicesDep,
     project: ProjectDep,
-    kind: str | None = None,
+    kind: OperationKind | None = None,
     run_id: str | None = None,
     rule: str | None = None,
     fact_id: UUID | None = None,
@@ -90,10 +64,3 @@ def runs(
 @router.get("/runs/{run_id}/steps/{step}", response_model=StepView)
 def run_step(run_id: str, step: int, services: ServicesDep, project: ProjectDep) -> StepView:
     return services.inspect.step(project, run_id, step)
-
-
-@router.get("/entity-candidates", response_model=list[EntityCandidate])
-def entity_candidates(
-    services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep, entity_id: UUID | None = None
-) -> list[EntityCandidate]:
-    return services.entities.candidates(project, scope, entity_id)

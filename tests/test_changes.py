@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from agentmem import Memory
 from agentmem_server.db.pool import connect
+from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.errors import ValidationFailedError
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.domain.reads import SearchRequest
@@ -105,7 +106,12 @@ def test_a_slow_transaction_is_never_skipped(runtime: Runtime, project: Project)
     try:
         with slow.transaction():
             slow_op = record_operation(
-                slow, project_id=project.id, scope_id=None, kind="noop", rule="slow: still running", ctx=WriteContext()
+                slow,
+                project_id=project.id,
+                scope_id=None,
+                kind=OperationKind.NOOP,
+                rule="slow: still running",
+                ctx=WriteContext(),
             )
             pune = remember(runtime, project, "lives_in", "Pune")
             seen, cursor = drain_once(service, project, None, start)

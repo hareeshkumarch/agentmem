@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from agentmem import AgentMemError, Memory
-from agentmem_server.domain.enums import ScopeKind
+from agentmem_server.domain.enums import OperationKind, ScopeKind
 from agentmem_server.domain.errors import ConflictError, ValidationFailedError
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.inspect import InspectService
@@ -30,7 +30,7 @@ def test_published_fact_becomes_visible_to_sibling_agents(runtime: Runtime, proj
     assert displays(current(runtime, project, "prefers_editor", scope=AGENT_B)) == ["Neovim"]
     assert displays(current(runtime, project, "prefers_editor", scope=AGENT_A)) == ["Neovim", "Neovim"]
     operations = InspectService(runtime).operations(
-        project, kind="publish", run_id=None, rule_prefix=None, fact_id=None, before_seq=None, limit=10
+        project, kind=OperationKind.PUBLISH, run_id=None, rule_prefix=None, fact_id=None, before_seq=None, limit=10
     )
     assert [op.payload["published_from"] for op in operations] == [str(learned.id)]
 

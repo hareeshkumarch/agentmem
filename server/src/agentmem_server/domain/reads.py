@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from pydantic import Field
 
 from agentmem_server.domain.models import FactFilter, FactView, Model, TimeFilter
@@ -20,7 +22,7 @@ class SearchRequest(Model):
 
 class SearchResponse(Model):
     hits: list[SearchHit]
-    read_id: str
+    read_id: UUID
     memory_version: str
     degraded: list[str] = Field(default_factory=list)
 
@@ -39,6 +41,6 @@ class ContextResponse(Model):
     token_counter: str
     facts: list[FactView]
     omitted: int
-    read_id: str
+    read_id: UUID
     memory_version: str
     degraded: list[str] = Field(default_factory=list)

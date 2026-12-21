@@ -38,7 +38,7 @@ def _enforce(
         conn,
         project_id=project_id,
         scope_id=scope_id,
-        kind=OperationKind.ERASE_OVERRIDE.value,
+        kind=OperationKind.ERASE_OVERRIDE,
         rule=f"erase_override: {what} re-stored on request",
         ctx=ctx,
         payload={"erasure_ids": erasures, "kinds": sorted({hit.kind.value for hit in hits})},

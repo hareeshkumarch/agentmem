@@ -1,66 +1,29 @@
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
-from pydantic import Field
 
-from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep, TimeQueryDep
 from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
-from agentmem_server.domain.enums import FactStatus, ScopeKind
-from agentmem_server.domain.inputs import CorrectionInput, EpisodeInput, FactInput, RetractionInput
-from agentmem_server.domain.models import EpisodeView, FactView, Model, ScopeRef, TimeFilter, WriteResult
+from agentmem_server.api.schemas import (
+    BatchBody,
+    ContextBody,
+    CorrectionBody,
+    EpisodeBody,
+    FactBody,
+    PublishBody,
+    RetractionBody,
+    SearchBody,
+)
+from agentmem_server.domain.enums import FactStatus
+from agentmem_server.domain.models import EpisodeView, FactView, WriteResult
 from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
-from agentmem_server.domain.values import ensure_aware
 from agentmem_server.domain.writes import BatchResult
-from agentmem_server.store import facts as fact_store
-from agentmem_server.store.episodes import get_episode, list_episodes
-from agentmem_server.store.predicates import predicate_name
-from agentmem_server.store.scopes import resolve_scope, visible_scope_ids
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
-
-
-class EpisodeBody(Model):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-    episode: EpisodeInput
-
-
-class FactBody(Model):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-    fact: FactInput
-
-
-class BatchBody(Model):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-    facts: list[FactInput] = Field(min_length=1)
-    atomic: bool = True
-
-
-class PublishBody(Model):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-    to: ScopeKind
-
-
-class CorrectionBody(Model):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-    correction: CorrectionInput
-
-
-class RetractionBody(Model):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-    retraction: RetractionInput = Field(default_factory=RetractionInput)
-
-
-class SearchBody(SearchRequest):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
-
-
-class ContextBody(ContextRequest):
-    scope: ScopeRef = Field(default_factory=ScopeRef)
 
 
 @router.post("/episodes", response_model=WriteResult)
@@ -81,20 +44,12 @@ def episodes(
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[EpisodeView]:
-    with services.runtime.db.connection(project.id) as conn:
-        visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
-        result = list_episodes(conn, visible, run_id, limit, offset)
-        conn.rollback()
-    return result
+    return services.browse.episodes(project, scope, run_id, limit, offset)
 
 
 @router.get("/episodes/{episode_id}", response_model=EpisodeView)
 def episode(episode_id: UUID, services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep) -> EpisodeView:
-    with services.runtime.db.connection(project.id) as conn:
-        visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
-        result = get_episode(conn, episode_id, visible)
-        conn.rollback()
-    return result
+    return services.browse.episode(project, scope, episode_id)
 
 
 @router.post("/facts", response_model=WriteResult)
@@ -124,43 +79,28 @@ def facts(
     services: ServicesDep,
     project: ProjectDep,
     scope: ScopeQueryDep,
-    as_of: datetime | None = None,
-    known_at: datetime | None = None,
-    include_history: bool = False,
+    time: TimeQueryDep,
     entity_id: UUID | None = None,
     predicate: str | None = None,
     status: Annotated[list[FactStatus] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[FactView]:
-    time = TimeFilter(
-        as_of=ensure_aware(as_of) if as_of else None,
-        known_at=ensure_aware(known_at) if known_at else None,
-        include_history=include_history,
+    return services.browse.facts(
+        project,
+        scope,
+        time,
+        entity_id=entity_id,
+        predicate=predicate,
+        statuses=status,
+        limit=limit,
+        offset=offset,
     )
-    with services.runtime.db.connection(project.id) as conn:
-        visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
-        result = fact_store.query_facts(
-            conn,
-            visible,
-            time,
-            entity_id=entity_id,
-            predicate=predicate_name(predicate) if predicate else None,
-            statuses=status,
-            limit=limit,
-            offset=offset,
-        )
-        conn.rollback()
-    return result
 
 
 @router.get("/facts/{fact_id}", response_model=FactView)
 def fact(fact_id: UUID, services: ServicesDep, project: ProjectDep, scope: ScopeQueryDep) -> FactView:
-    with services.runtime.db.connection(project.id) as conn:
-        visible = visible_scope_ids(conn, resolve_scope(conn, project, scope, create=False))
-        result = fact_store.get_fact(conn, fact_id, visible)
-        conn.rollback()
-    return result
+    return services.browse.fact(project, scope, fact_id)
 
 
 @router.post("/facts/{fact_id}/correct", response_model=WriteResult)

@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.errors import ConflictError, ValidationFailedError
 from agentmem_server.domain.models import OperationView
 from agentmem_server.store.idempotency import IdempotencyClaim, remember_result
@@ -68,7 +69,7 @@ def record_operation(
     *,
     project_id: UUID,
     scope_id: UUID | None,
-    kind: str,
+    kind: OperationKind,
     rule: str,
     ctx: WriteContext,
     fact_ids: Sequence[UUID] = (),
@@ -82,7 +83,7 @@ def record_operation(
         (
             project_id,
             scope_id,
-            kind,
+            kind.value,
             ctx.actor,
             ctx.run_id,
             ctx.step,

@@ -46,7 +46,7 @@ mypy_path = ["server/src", "sdk/src", "mcp/src"]
 explicit_package_bases = true
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*", "fastembed.*", "tiktoken.*"]
+module = ["pgvector.*", "fastembed.*", "tiktoken.*", "mem0.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -159,6 +159,17 @@ Two fresh 100k seeds with the code at the end of the day (pgvector 0.8.1, half-p
 
 Writes cost the same as in the morning even though the resolver now checks trust and arrival order on every dated value, because those checks use the rows it already reads. With 8 writers on 4 CPUs the write times are mostly queueing. Searches measured right after seeding vary by several milliseconds between runs on this machine; the same-database comparisons in the sections above are the better guide to what each change did. Files: `latency-100k-fresh-end-of-day.json` (8 writers), `latency-100k-fresh-end-of-day-4-writers.json`.
 
+### Mem0 on the same 100k facts (Dec 21)
+
+`mem0_compare.py` loads the same 100,000 facts and 200 queries into Mem0 2.2.1's open-source pgvector store on the same Postgres server, with agentmem's hashing embedder injected and `infer=False` (no LLM key). Run it with `uv run --with mem0ai==2.2.1 python -m benchmark.mem0_compare --facts 100000`.
+
+| | agentmem | Mem0 2.2.1 |
+|---|---|---|
+| Search p50 / p95 | 22.5 / 29.1 ms | 59.7 / 64.8 ms |
+| Writes per second | 131 (4 writers), resolved and versioned | 414 (8 writers), plain inserts |
+
+Mem0's user filter runs on a JSON field; once psycopg prepares the query, Postgres picks a sequential scan of all 100,000 rows. Results: `mem0-2.2.1-100k.json`, `latency-100k-reads-for-mem0-comparison.json`. The full write-up, with published numbers from Mem0, Zep, Letta, LangMem and Cognee, is in [docs/comparison.md](../docs/comparison.md).
+
 ### Recall (`recall.py`)
 
 ```bash

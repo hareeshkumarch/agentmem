@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-21T04:55:24.254339+00:00",
+  "recorded_at": "2026-12-21T05:14:52.752889+00:00",
   "facts_written": 10000,
   "fact_rows": 103759,
   "rows_in_searched_scope": 12984,
@@ -18,31 +18,31 @@
   "remember": null,
   "search": {
     "count": 200,
-    "p50_ms": 25.04,
-    "p95_ms": 49.19,
-    "p99_ms": 251.66,
-    "mean_ms": 42.39
+    "p50_ms": 22.52,
+    "p95_ms": 29.07,
+    "p99_ms": 37.69,
+    "mean_ms": 23.1
   },
   "context": {
     "count": 200,
-    "p50_ms": 28.27,
-    "p95_ms": 35.14,
-    "p99_ms": 41.6,
-    "mean_ms": 29.5
+    "p50_ms": 25.93,
+    "p95_ms": 33.19,
+    "p99_ms": 36.67,
+    "mean_ms": 26.27
   },
   "search_exact_vectors": {
     "count": 200,
-    "p50_ms": 37.44,
-    "p95_ms": 42.54,
-    "p99_ms": 43.96,
-    "mean_ms": 37.77
+    "p50_ms": 35.71,
+    "p95_ms": 39.02,
+    "p99_ms": 40.45,
+    "mean_ms": 35.73
   },
   "context_exact_vectors": {
     "count": 200,
-    "p50_ms": 39.03,
-    "p95_ms": 43.38,
-    "p99_ms": 45.51,
-    "mean_ms": 39.17
+    "p50_ms": 38.11,
+    "p95_ms": 42.39,
+    "p99_ms": 44.13,
+    "mean_ms": 38.39
   },
   "environment": {
     "cpu_count": 4,

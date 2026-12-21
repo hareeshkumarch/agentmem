@@ -26,7 +26,8 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 | `inspector/` | Next.js memory inspector: facts over time, runs and steps, provenance, operation log, erase, duplicate review, jobs and policy |
 | `tests/` | Unit, integration, property (Hypothesis), API, SDK and MCP tests against real Postgres |
 | `tools/check_rules.py` | AST check that no Python file imports `re` or contains a docstring |
-| `benchmark/` | Latency harness and drift evaluation, with recorded results ([benchmark/README.md](benchmark/README.md)) |
+| `benchmark/` | Latency harness, drift evaluation and a like-for-like Mem0 run, with recorded results ([benchmark/README.md](benchmark/README.md)) |
+| `docs/comparison.md` | How agentmem compares with Mem0, Zep/Graphiti, Letta, LangMem and Cognee, and what to do next ([docs/comparison.md](docs/comparison.md)) |
 | `tools/inspector_smoke.py` | Seeds a project through the SDK and calls every inspector action and page through the inspector's proxy |
 
 ## Quick start
@@ -87,6 +88,22 @@ The inspector refuses to serve anything but its sign-in page until `AGENTMEM_INS
 Screens: memory explorer (facts as of any time, with a compare date), runs and a step slider, fact detail with provenance and a valid-time against recorded-time chart, entity timeline, operation log, erase with preview and typed confirmation, duplicate review with merge and undo, jobs with cancel and retry, and a versioned admission policy. Every action goes through `/api/am/v1/...`, a server-side proxy that adds the API key, so the key never reaches the browser.
 
 With the API and inspector running, `uv run python tools/inspector_smoke.py --api http://localhost:8000 --key $KEY --ui http://localhost:3000 --password '...'` signs in, checks every call and page against the live service, and signs out.
+
+### API errors
+
+Every error has the same shape, with an HTTP status that matches it:
+
+```json
+{"error": {"code": "validation_failed",
+           "message": "query.limit: Input should be a valid integer, unable to parse string as an integer",
+           "details": [{"location": ["query", "limit"],
+                        "message": "Input should be a valid integer, unable to parse string as an integer",
+                        "type": "int_parsing"}]}}
+```
+
+`details` appears only for request validation. Codes include `unauthorized`, `not_found`, `conflict`, `erased_content`, `cancelled`, `validation_failed`, `policy_rejected`, `rate_limited` (with `Retry-After`), `provider_not_configured`, `provider_error` and `internal_error`; unexpected errors are logged on the server and never echo internals. The OpenAPI schema at `/openapi.json` lists the error responses for every route.
+
+API keys can be revoked with `agentmem-server revoke-key`, which reads the key from standard input so it stays out of shell history.
 
 ## Configuration
 

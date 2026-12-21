@@ -5,10 +5,11 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.api.errors import ERROR_RESPONSES
+from agentmem_server.domain.changes import ChangePage
 from agentmem_server.domain.models import Model
-from agentmem_server.store.changes import ChangePage
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 class VersionView(Model):

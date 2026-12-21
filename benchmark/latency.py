@@ -21,11 +21,12 @@ from agentmem_server.db.migrate import migrate
 from agentmem_server.db.pool import Database, connect
 from agentmem_server.domain.inputs import FactInput, ObjectInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.domain.reads import ContextRequest, SearchRequest
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.search import iterative_nearest_sql, nearest_sql
 from agentmem_server.retrieval.tokens import build_counter
 from agentmem_server.services.indexing import build_vector_index
-from agentmem_server.services.reads import ContextRequest, ReadService, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store import facts as fact_store

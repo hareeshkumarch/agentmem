@@ -4,13 +4,15 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from agentmem_server.domain.enums import Cardinality, DisplayStatus, EraseTargetKind
+from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.errors import ValidationFailedError
 from agentmem_server.domain.inputs import EpisodeInput, PredicateInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
-from agentmem_server.services.erase import EraseRequest, EraseService
+from agentmem_server.domain.reads import ContextRequest, SearchRequest
+from agentmem_server.services.erase import EraseService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.inspect import InspectService
-from agentmem_server.services.reads import ContextRequest, ReadService, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
 

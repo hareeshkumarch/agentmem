@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import pytest
 from agentmem_server.domain.enums import EraseTargetKind
+from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.errors import ErasedContentError
 from agentmem_server.domain.inputs import EpisodeInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
-from agentmem_server.services.erase import EraseRequest, EraseService
+from agentmem_server.services.erase import EraseService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.store.log import WriteContext
 

@@ -17,10 +17,11 @@ from agentmem_server.db.pool import Database
 from agentmem_server.domain.enums import FactStatus
 from agentmem_server.domain.inputs import CorrectionInput, FactInput, RetractionInput
 from agentmem_server.domain.models import FactFilter, ScopeRef, TimeFilter, WriteResult
+from agentmem_server.domain.reads import SearchRequest
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.tokens import build_counter
 from agentmem_server.services.indexing import build_vector_index
-from agentmem_server.services.reads import ReadService, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext

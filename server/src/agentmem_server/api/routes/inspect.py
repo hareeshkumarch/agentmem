@@ -6,13 +6,14 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.api.errors import ERROR_RESPONSES
+from agentmem_server.domain.entities import EntityCandidate
+from agentmem_server.domain.inspection import EntityTimeline, FactHistory, FactProvenance, RunSummary, StepView
 from agentmem_server.domain.models import EntityView, OperationView, ScopeView
-from agentmem_server.services.entities import EntityCandidate
-from agentmem_server.services.inspect import EntityTimeline, FactHistory, FactProvenance, RunSummary, StepView
 from agentmem_server.store.entities import list_entities
 from agentmem_server.store.scopes import list_scopes, resolve_scope, visible_scope_ids
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 @router.get("/scopes", response_model=list[ScopeView])

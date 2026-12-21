@@ -47,8 +47,6 @@ def _decode(call: Call, response: httpx.Response) -> Any:
             code, message = str(error.get("code", "http_error")), str(error.get("message", response.text))
         except ValueError:
             code, message = "http_error", response.text
-        if response.status_code == 422 and not message:
-            message = response.text
         raise AgentMemError(response.status_code, code, message or response.text)
     payload = response.json()
     if call.model is None:

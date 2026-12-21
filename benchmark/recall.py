@@ -12,9 +12,10 @@ from uuid import UUID
 from agentmem_server.config import EmbeddingSettings, RetrievalSettings, Settings
 from agentmem_server.db.pool import Connection, Database
 from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.domain.reads import ContextRequest, SearchRequest
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.tokens import build_counter
-from agentmem_server.services.reads import ContextRequest, ReadService, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.facts import time_clause
 from agentmem_server.store.log import WriteContext

@@ -5,7 +5,8 @@ from datetime import timedelta
 from agentmem_server.domain.enums import Cardinality
 from agentmem_server.domain.inputs import CorrectionInput, ObjectInput, RetractionInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
-from agentmem_server.services.reads import ReadService, SearchRequest
+from agentmem_server.domain.reads import SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
 
@@ -156,7 +157,7 @@ def test_parallel_new_names_resolve_to_one_entity(runtime, project):
 
 
 def test_context_marks_the_disputed_value_not_the_held_one(runtime, project):
-    from agentmem_server.services.reads import ContextRequest
+    from agentmem_server.domain.reads import ContextRequest
 
     now = db_now(runtime)
     remember(runtime, project, "lives_in", "Goa", start=now - timedelta(days=1))

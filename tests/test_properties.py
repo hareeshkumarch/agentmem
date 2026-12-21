@@ -7,10 +7,11 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from agentmem_server.domain.enums import Cardinality, EpisodeKind, EraseTargetKind, FactStatus
+from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.errors import ErasedContentError
 from agentmem_server.domain.inputs import RetractionInput
 from agentmem_server.domain.models import TimeFilter
-from agentmem_server.services.erase import EraseRequest, EraseService
+from agentmem_server.services.erase import EraseService
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import ensure_project

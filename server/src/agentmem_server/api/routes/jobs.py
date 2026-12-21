@@ -6,11 +6,12 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Response, status
 
 from agentmem_server.api.deps import ProjectDep, ServicesDep
+from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.api.routes.memory import EpisodeBody
-from agentmem_server.store.jobs import JobStatus, JobView
+from agentmem_server.domain.jobs import JobStatus, JobView
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 @router.post("/episodes/async", response_model=JobView, status_code=status.HTTP_202_ACCEPTED)

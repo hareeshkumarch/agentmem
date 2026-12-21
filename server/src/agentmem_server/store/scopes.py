@@ -115,11 +115,6 @@ def subtree_scope_ids(conn: Connection, scope_id: UUID) -> list[UUID]:
     return [row["id"] for row in rows]
 
 
-def scope_belongs_to(conn: Connection, project: Project, scope_id: UUID) -> bool:
-    row = conn.execute("SELECT 1 FROM scopes WHERE id = %s AND project_id = %s", (scope_id, project.id)).fetchone()
-    return row is not None
-
-
 def list_scopes(conn: Connection, project: Project) -> list[ScopeView]:
     rows = conn.execute(
         "WITH RECURSIVE tree AS ("

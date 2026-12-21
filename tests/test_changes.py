@@ -9,8 +9,9 @@ from agentmem import Memory
 from agentmem_server.db.pool import connect
 from agentmem_server.domain.errors import ValidationFailedError
 from agentmem_server.domain.models import ScopeRef
+from agentmem_server.domain.reads import SearchRequest
 from agentmem_server.services.changes import ChangeService
-from agentmem_server.services.reads import ReadService, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.changes import Cursor
 from agentmem_server.store.log import WriteContext, record_operation

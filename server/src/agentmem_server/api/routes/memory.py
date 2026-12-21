@@ -8,19 +8,20 @@ from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.domain.enums import FactStatus, ScopeKind
 from agentmem_server.domain.inputs import CorrectionInput, EpisodeInput, FactInput, RetractionInput
 from agentmem_server.domain.models import EpisodeView, FactView, Model, ScopeRef, TimeFilter, WriteResult
+from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
 from agentmem_server.domain.values import ensure_aware
-from agentmem_server.services.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
-from agentmem_server.services.writes import BatchResult
+from agentmem_server.domain.writes import BatchResult
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.episodes import get_episode, list_episodes
 from agentmem_server.store.predicates import predicate_name
 from agentmem_server.store.scopes import resolve_scope, visible_scope_ids
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 class EpisodeBody(Model):

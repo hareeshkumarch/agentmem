@@ -28,7 +28,7 @@ from agentmem_server.domain.inputs import (
     PredicatePatch,
     RetractionInput,
 )
-from agentmem_server.domain.models import EntityRef, Model, PredicateView, ScopeRef, WriteResult
+from agentmem_server.domain.models import EntityRef, PredicateView, ScopeRef, WriteResult
 from agentmem_server.domain.policy import PolicyView
 from agentmem_server.domain.values import (
     coerce_value,
@@ -36,6 +36,7 @@ from agentmem_server.domain.values import (
     ensure_aware,
     infer_value_type,
 )
+from agentmem_server.domain.writes import BatchItem, BatchResult
 from agentmem_server.services.claims import ClaimSource, ResolvedClaim, ResolvedObject, apply_claim
 from agentmem_server.services.fencing import check_claim
 from agentmem_server.services.policy import PolicyService
@@ -64,20 +65,6 @@ class _Prepared:
     names: _Names
     draft: str
     texts: list[str]
-
-
-class BatchItem(Model):
-    index: int
-    ok: bool
-    result: WriteResult | None = None
-    error_code: str | None = None
-    error: str | None = None
-
-
-class BatchResult(Model):
-    items: list[BatchItem]
-    applied: int
-    atomic: bool
 
 
 class WriteService:

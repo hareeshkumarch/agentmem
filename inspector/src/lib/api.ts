@@ -25,9 +25,9 @@ async function decode<T>(response: Response): Promise<T> {
   const text = await response.text();
   const payload: unknown = text ? JSON.parse(text) : null;
   if (!response.ok) {
-    const error = (payload as { error?: { code?: string; message?: string }; detail?: unknown } | null) ?? {};
-    const code = error.error?.code ?? "http_error";
-    const message = error.error?.message ?? (error.detail ? JSON.stringify(error.detail) : response.statusText);
+    const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
+    const code = error?.code ?? "http_error";
+    const message = error?.message ?? response.statusText;
     throw new ApiError(response.status, code, message);
   }
   return payload as T;

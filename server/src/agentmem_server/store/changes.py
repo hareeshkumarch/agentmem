@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from agentmem_server.db.pool import Connection, fetch_one
+from agentmem_server.domain.changes import ChangePage
 from agentmem_server.domain.errors import ValidationFailedError
-from agentmem_server.domain.models import Model, OperationView
 from agentmem_server.store.log import operation_from_row
 
 SEPARATOR = "-"
@@ -26,12 +26,6 @@ class Cursor:
         if not separator or not head.isdigit() or not tail.isdigit():
             raise ValidationFailedError("since must be a memory version returned by agentmem")
         return Cursor(int(head), int(tail))
-
-
-class ChangePage(Model):
-    changes: list[OperationView]
-    cursor: str
-    more: bool
 
 
 def current_version(conn: Connection) -> Cursor:

@@ -6,13 +6,12 @@ from datetime import UTC, datetime
 from functools import partial
 from uuid import UUID
 
-from pydantic import Field
-
 from agentmem_server.domain.errors import ProviderError
-from agentmem_server.domain.models import FactFilter, FactView, Model, ScopeRef, TimeFilter
+from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
 from agentmem_server.domain.values import ensure_aware
 from agentmem_server.retrieval.packing import fact_line, pack
-from agentmem_server.retrieval.search import SearchHit, predecessors, search_facts
+from agentmem_server.retrieval.search import predecessors, search_facts
 from agentmem_server.services.expiry import sweep_expired
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import facts as fact_store
@@ -22,39 +21,6 @@ from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_i
 from agentmem_server.telemetry import traced
 
 logger = logging.getLogger("agentmem.reads")
-
-
-class SearchRequest(Model):
-    query: str = Field(min_length=1, max_length=10_000)
-    time: TimeFilter = Field(default_factory=TimeFilter)
-    k: int | None = Field(default=None, ge=1)
-    filters: FactFilter | None = None
-
-
-class SearchResponse(Model):
-    hits: list[SearchHit]
-    read_id: str
-    memory_version: str
-    degraded: list[str] = Field(default_factory=list)
-
-
-class ContextRequest(Model):
-    query: str = Field(min_length=1, max_length=10_000)
-    time: TimeFilter = Field(default_factory=TimeFilter)
-    token_budget: int = Field(ge=1, le=200_000)
-    k: int | None = Field(default=None, ge=1)
-    filters: FactFilter | None = None
-
-
-class ContextResponse(Model):
-    text: str
-    tokens: int
-    token_counter: str
-    facts: list[FactView]
-    omitted: int
-    read_id: str
-    memory_version: str
-    degraded: list[str] = Field(default_factory=list)
 
 
 def _normalized(time: TimeFilter) -> TimeFilter:

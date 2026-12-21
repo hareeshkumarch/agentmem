@@ -31,12 +31,6 @@ class ExtractedClaim(BaseModel):
     evidence: str = ""
 
 
-class ExtractionResult(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    claims: list[ExtractedClaim]
-
-
 class RelatedFact(BaseModel):
     subject: str
     predicate: str

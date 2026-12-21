@@ -7,18 +7,19 @@ from fastapi import APIRouter, Query, Response
 from pydantic import Field
 
 from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep
+from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
+from agentmem_server.domain.entities import MergeResult, SplitResult
+from agentmem_server.domain.erasure import ErasePreview, EraseReport, EraseRequest
 from agentmem_server.domain.inputs import PredicateInput, PredicatePatch
 from agentmem_server.domain.models import Model, PredicateView, ScopeRef
 from agentmem_server.domain.policy import AdmissionPolicy, PolicyView
-from agentmem_server.services.entities import MergeResult, SplitResult
-from agentmem_server.services.erase import ErasePreview, EraseReport, EraseRequest
 from agentmem_server.services.expiry import sweep_expired
 from agentmem_server.store.idempotency import purge_expired
 from agentmem_server.store.predicates import list_predicates
 from agentmem_server.store.scopes import resolve_scope, subtree_scope_ids
 
-router = APIRouter(prefix="/v1")
+router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
 
 class EraseBody(EraseRequest):

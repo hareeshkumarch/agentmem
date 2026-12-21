@@ -2,16 +2,23 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
-from pydantic import Field, model_validator
 
 from agentmem_server.db.pool import Connection, fetch_one, vector_param
 from agentmem_server.domain.enums import EraseTargetKind, OperationKind, ValueType
+from agentmem_server.domain.erasure import (
+    ErasePreview,
+    EraseReport,
+    EraseRequest,
+    PlannedEntity,
+    PlannedEpisode,
+    PlannedFact,
+    ProbeResult,
+    ProbeSeverity,
+)
 from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
 from agentmem_server.domain.fingerprints import (
     FenceKind,
@@ -20,7 +27,7 @@ from agentmem_server.domain.fingerprints import (
     episode_fingerprint,
     statement_fingerprint,
 )
-from agentmem_server.domain.models import Model, ScopeRef
+from agentmem_server.domain.models import ScopeRef
 from agentmem_server.domain.values import content_hash, display_value, normalize_text
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.fences import add_fences
@@ -33,33 +40,6 @@ LIMITATIONS = (
     "Text already sent to an extraction or embedding provider may remain in that provider's logs.",
     "Copies the calling application made of retrieved memory are outside this store.",
 )
-
-
-class EraseRequest(Model):
-    target: EraseTargetKind
-    fact_id: UUID | None = None
-    entity_id: UUID | None = None
-    episode_id: UUID | None = None
-    text: str | None = Field(default=None, min_length=1, max_length=10_000)
-    reason: str = Field(default="", max_length=2000)
-
-    @model_validator(mode="after")
-    def _target_matches(self) -> EraseRequest:
-        required = {
-            EraseTargetKind.FACT: self.fact_id,
-            EraseTargetKind.ENTITY: self.entity_id,
-            EraseTargetKind.EPISODE: self.episode_id,
-            EraseTargetKind.TEXT: self.text,
-            EraseTargetKind.SCOPE: True,
-        }
-        if required[self.target] is None:
-            raise ValueError(f"erase target {self.target.value!r} needs its identifier")
-        return self
-
-
-class ProbeSeverity(StrEnum):
-    REQUIRED = "required"
-    ADVISORY = "advisory"
 
 
 @dataclass(frozen=True)
@@ -80,61 +60,6 @@ class ErasePlan:
     redactions: dict[UUID, list[tuple[int, int]]] = field(default_factory=dict)
     scope_ids: list[UUID] = field(default_factory=list)
     probes: list[Probe] = field(default_factory=list)
-
-
-class PlannedFact(Model):
-    id: UUID
-    lineage_id: UUID
-    statement: str
-    predicate: str
-    valid_from: datetime | None
-    valid_to: datetime | None
-
-
-class PlannedEntity(Model):
-    id: UUID
-    name: str
-    orphaned: bool
-
-
-class PlannedEpisode(Model):
-    id: UUID
-    kind: str
-    action: str
-    excerpt: str
-
-
-class ErasePreview(Model):
-    target: EraseTargetKind
-    facts: list[PlannedFact]
-    entities: list[PlannedEntity]
-    episodes: list[PlannedEpisode]
-    scopes: list[UUID]
-    reads_to_redact: int
-    probe_count: int
-    limitations: list[str]
-
-
-class ProbeResult(Model):
-    probe_hash: str
-    source: str
-    severity: ProbeSeverity
-    hits: dict[str, int]
-    vector_hits: int
-
-
-class EraseReport(Model):
-    erasure_id: UUID
-    target: EraseTargetKind
-    verified: bool
-    deleted: dict[str, int]
-    redacted: dict[str, int]
-    leftover_rows: dict[str, int]
-    probes: list[ProbeResult]
-    advisory_hits: int
-    scanned_scopes: int
-    limitations: list[str]
-    erased_at: datetime
 
 
 def find_all_casefold(haystack: str, needle: str) -> list[tuple[int, int]]:

@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from agentmem import Memory
 from agentmem_server.domain.models import FactFilter, ScopeRef
-from agentmem_server.services.reads import ContextRequest, ReadService, SearchRequest
+from agentmem_server.domain.reads import ContextRequest, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project

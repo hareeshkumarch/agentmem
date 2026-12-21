@@ -10,19 +10,14 @@ from psycopg import sql
 
 from agentmem_server.config import RetrievalSettings
 from agentmem_server.db.pool import Connection, vector_param
-from agentmem_server.domain.models import FactFilter, FactView, Model, TimeFilter
+from agentmem_server.domain.models import FactFilter, FactView, TimeFilter
+from agentmem_server.domain.reads import SearchHit
 from agentmem_server.retrieval.fusion import recency_factor, reciprocal_rank_fusion
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
 from agentmem_server.store.vector_index import FACT_VECTORS, IndexShape, estimated_rows
 from agentmem_server.telemetry import tracer
-
-
-class SearchHit(Model):
-    fact: FactView
-    score: float
-    matched_by: list[str]
 
 
 def query_terms(text: str) -> list[str]:

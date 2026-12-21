@@ -15,12 +15,13 @@ from agentmem_server.domain.errors import (
     ProviderNotConfiguredError,
 )
 from agentmem_server.domain.inputs import EpisodeInput
+from agentmem_server.domain.jobs import JobStatus, JobView
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import jobs as job_store
 from agentmem_server.store.idempotency import IdempotencyClaim, IdempotencyRaceError, lookup
-from agentmem_server.store.jobs import ClaimedJob, JobStatus, JobView
+from agentmem_server.store.jobs import ClaimedJob
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, load_project
 from agentmem_server.telemetry import tracer

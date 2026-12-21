@@ -8,11 +8,11 @@ import pytest
 from agentmem_server.config import JobSettings
 from agentmem_server.domain.errors import ProviderError, ProviderNotConfiguredError
 from agentmem_server.domain.inputs import EpisodeInput
+from agentmem_server.domain.jobs import JobStatus
 from agentmem_server.extraction.base import ExtractedClaim, ExtractionRequest
 from agentmem_server.services.jobs import JobService, JobWorker
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import jobs as job_store
-from agentmem_server.store.jobs import JobStatus
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project
 from fastapi.testclient import TestClient

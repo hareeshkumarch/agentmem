@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from agentmem_server.domain.changes import ChangePage
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.runtime import Runtime
-from agentmem_server.store.changes import ChangePage, Cursor, changes_since, current_version
+from agentmem_server.store.changes import Cursor, changes_since, current_version
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
 
 

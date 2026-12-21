@@ -6,36 +6,15 @@ from uuid import UUID
 import psycopg
 
 from agentmem_server.db.pool import Connection
+from agentmem_server.domain.entities import EntityCandidate, MergeResult, SplitResult
 from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.errors import ConflictError, NotFoundError, ValidationFailedError
-from agentmem_server.domain.models import EntityRef, Model, ScopeRef
+from agentmem_server.domain.models import EntityRef, ScopeRef
 from agentmem_server.domain.values import stable_lock_key
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.entities import get_entity
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_scope, visible_scope_ids
-
-
-class MergeResult(Model):
-    operation_id: UUID
-    source: EntityRef
-    target: EntityRef
-    moved_facts: int
-    moved_aliases: list[str]
-
-
-class SplitResult(Model):
-    operation_id: UUID
-    restored: EntityRef
-    moved_facts: int
-    restored_aliases: list[str]
-
-
-class EntityCandidate(Model):
-    entity: EntityRef
-    candidate: EntityRef
-    method: str
-    score: float
 
 
 def _merge_conflicts(conn: Connection, source_id: UUID, target_id: UUID) -> list[str]:

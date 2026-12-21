@@ -1,23 +1,21 @@
 from __future__ import annotations
 
 import logging
-import math
 import os
 import socket
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
 from agentmem_server import telemetry
 from agentmem_server.api.deps import Services
+from agentmem_server.api.errors import install_error_handlers
 from agentmem_server.api.routes import admin, changes, inspect, jobs, memory
 from agentmem_server.config import Settings, get_settings
 from agentmem_server.db.pool import Database
-from agentmem_server.domain.errors import AgentMemError, RateLimitedError
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.extraction.factory import build_extractor
 from agentmem_server.retrieval.tokens import build_counter
@@ -86,14 +84,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             allow_headers=["*"],
         )
 
-    @app.exception_handler(AgentMemError)
-    async def handle_domain_error(request: Request, exc: AgentMemError) -> JSONResponse:
-        if exc.status_code >= 500:
-            logger.warning("request to %s failed: %s", request.url.path, exc.code)
-        headers = {"Retry-After": str(math.ceil(exc.retry_after))} if isinstance(exc, RateLimitedError) else None
-        return JSONResponse(
-            status_code=exc.status_code, content={"error": {"code": exc.code, "message": str(exc)}}, headers=headers
-        )
+    install_error_handlers(app)
 
     @app.get("/health")
     def health() -> dict[str, str | None]:

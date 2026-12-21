@@ -25,11 +25,6 @@ class ConflictError(AgentMemError):
     code = "conflict"
 
 
-class ForbiddenScopeError(AgentMemError):
-    status_code = 403
-    code = "scope_forbidden"
-
-
 class AuthenticationError(AgentMemError):
     status_code = 401
     code = "unauthorized"

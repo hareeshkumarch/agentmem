@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from agentmem_server.config import get_settings
 from agentmem_server.db.migrate import migrate
 from agentmem_server.db.pool import connect
-from agentmem_server.store.keys import issue_key
+from agentmem_server.store.keys import issue_key, revoke_key
 from agentmem_server.store.scopes import ensure_project
 
 
@@ -32,6 +32,24 @@ def _create_project(name: str, label: str) -> int:
     print(f"project: {project.name} ({project.id})")
     print(f"api key: {key}")
     print("The key is shown once. Store it somewhere safe.")
+    return 0
+
+
+def _revoke_key() -> int:
+    raw = sys.stdin.readline().strip()
+    if not raw:
+        print("pass the API key to revoke on standard input", file=sys.stderr)
+        return 2
+    conn = connect(get_settings().database_url)
+    try:
+        with conn.transaction():
+            revoked = revoke_key(conn, raw)
+    finally:
+        conn.close()
+    if not revoked:
+        print("no active key matches", file=sys.stderr)
+        return 1
+    print("revoked")
     return 0
 
 
@@ -106,6 +124,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     create = commands.add_parser("create-project", help="create a project and print a new API key")
     create.add_argument("name")
     create.add_argument("--label", default="default")
+    commands.add_parser("revoke-key", help="revoke the API key read from standard input")
     commands.add_parser("index", help="build the vector index for the configured embedding model")
     worker = commands.add_parser("worker", help="run background job workers without the HTTP API")
     worker.add_argument("--count", type=int, default=1)
@@ -117,6 +136,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _migrate()
     if args.command == "create-project":
         return _create_project(args.name, args.label)
+    if args.command == "revoke-key":
+        return _revoke_key()
     if args.command == "index":
         return _index()
     if args.command == "worker":

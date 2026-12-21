@@ -7,9 +7,10 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from agentmem_server.db.pool import Connection, Database
 from agentmem_server.domain.models import ScopeRef
+from agentmem_server.domain.reads import SearchRequest
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.tokens import build_counter
-from agentmem_server.services.reads import ReadService, SearchRequest
+from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, ensure_project

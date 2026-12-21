@@ -34,7 +34,7 @@ class EntityService:
         self._rt = runtime
 
     def candidates(self, project: Project, scope: ScopeRef, entity_id: UUID | None) -> list[EntityCandidate]:
-        with self._rt.db.connection(project.id) as conn:
+        with self._rt.db.read(project.id) as conn:
             visible = resolve_visible(conn, project, scope, create=False)
             params: list[Any] = [visible, visible]
             filter_sql = ""
@@ -49,7 +49,6 @@ class EntityService:
                 "AND e.merged_into IS NULL AND k.merged_into IS NULL" + filter_sql + " ORDER BY c.created_at DESC",
                 params,
             ).fetchall()
-            conn.rollback()
         return [
             EntityCandidate(
                 entity=EntityRef(id=row["e_id"], name=row["e_name"], type=row["e_type"]),

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from typing import Any
 
 from agentmem_server.config import Settings
 from agentmem_server.db.pool import Database
@@ -48,6 +49,10 @@ class Runtime:
             semantic_limit=resolution.entity_semantic_candidates,
             index=window,
         )
+
+    def with_retrieval(self, **changes: Any) -> Runtime:
+        retrieval = self.settings.retrieval.model_copy(update=changes)
+        return replace(self, settings=self.settings.model_copy(update={"retrieval": retrieval}))
 
     def trust_for(self, kind: EpisodeKind) -> int:
         return self.settings.resolution.trust_levels[kind]

@@ -62,25 +62,22 @@ def together(tasks: list[Callable[[], Any]]) -> list[Any]:
 
 
 def open_rows(runtime: Runtime, project: Project, predicate: str) -> list[dict[str, Any]]:
-    with runtime.db.connection(project.id) as conn:
-        rows = conn.execute(
+    with runtime.db.read(project.id) as conn:
+        return conn.execute(
             "SELECT f.id, f.status, f.object_entity_id FROM facts f JOIN scopes s ON s.id = f.scope_id "
             "WHERE s.project_id = %s AND f.predicate = %s AND f.superseded_at IS NULL "
             "AND f.status = 'asserted' AND f.valid_to IS NULL",
             (project.id, predicate),
         ).fetchall()
-        conn.rollback()
-    return rows
 
 
 def all_objects(runtime: Runtime, project: Project, predicate: str) -> set[str]:
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         rows = conn.execute(
             "SELECT DISTINCT e.name FROM facts f JOIN scopes s ON s.id = f.scope_id "
             "JOIN entities e ON e.id = f.object_entity_id WHERE s.project_id = %s AND f.predicate = %s",
             (project.id, predicate),
         ).fetchall()
-        conn.rollback()
     return {row["name"] for row in rows}
 
 
@@ -100,7 +97,7 @@ def test_parallel_first_use_creates_one_entity_one_predicate_and_one_fact(wide_r
         [lambda: remember(wide_runtime, fresh, "employer", "Acme", subject="Priya") for _ in range(WORKERS)]
     )
     assert [type(result).__name__ for result in results] == ["WriteResult"] * WORKERS
-    with wide_runtime.db.connection(system=True) as conn:
+    with wide_runtime.db.read(system=True) as conn:
         entities = conn.execute(
             "SELECT e.name, count(*) AS copies FROM entities e JOIN scopes s ON s.id = e.scope_id "
             "WHERE s.project_id = %s GROUP BY e.name ORDER BY e.name",
@@ -109,7 +106,6 @@ def test_parallel_first_use_creates_one_entity_one_predicate_and_one_fact(wide_r
         predicates = conn.execute(
             "SELECT count(*) AS n FROM predicates WHERE project_id = %s AND name = 'employer'", (fresh.id,)
         ).fetchone()
-        conn.rollback()
     assert [(row["name"], row["copies"]) for row in entities] == [("Acme", 1), ("Priya", 1)]
     assert predicates is not None
     assert predicates["n"] == 1
@@ -135,7 +131,7 @@ def test_parallel_corrections_retractions_and_writes_stay_consistent(wide_runtim
     unexpected = [result for result in results if isinstance(result, Exception) and result.status_code >= 500]
     assert unexpected == []
     assert len(open_rows(wide_runtime, fresh, "lives_in")) <= 1
-    with wide_runtime.db.connection(system=True) as conn:
+    with wide_runtime.db.read(system=True) as conn:
         overlaps = conn.execute(
             "SELECT count(*) AS n FROM facts a JOIN facts b ON a.scope_id = b.scope_id "
             "AND a.subject_id = b.subject_id AND a.predicate = b.predicate AND a.id < b.id "
@@ -146,7 +142,6 @@ def test_parallel_corrections_retractions_and_writes_stay_consistent(wide_runtim
             "AND tstzrange(a.valid_from, a.valid_to) && tstzrange(b.valid_from, b.valid_to)",
             (fresh.id,),
         ).fetchone()
-        conn.rollback()
     assert overlaps is not None
     assert overlaps["n"] == 0
 

@@ -5,7 +5,7 @@ from agentmem import AgentMemError, Memory
 from agentmem_server.domain.enums import OperationKind, ScopeKind
 from agentmem_server.domain.errors import ConflictError, ValidationFailedError
 from agentmem_server.domain.models import ScopeRef
-from agentmem_server.services.inspect import InspectService
+from agentmem_server.services.inspection import InspectService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext

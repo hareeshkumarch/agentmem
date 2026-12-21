@@ -10,7 +10,7 @@ from agentmem_server.domain.enums import EraseTargetKind
 from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.values import normalize_text
 from agentmem_server.services.entities import EntityService
-from agentmem_server.services.erase import EraseService
+from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.entities import _candidates, entities_named_in
 from agentmem_server.store.log import WriteContext

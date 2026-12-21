@@ -250,12 +250,11 @@ def run(args: argparse.Namespace) -> dict[str, object]:
         )
         search, context = measure_reads(reads, project, scope, texts)
         search_exact, context_exact = measure_reads(exact, project, scope, texts)
-        with db.connection(system=True) as conn:
+        with db.read(system=True) as conn:
             stored = conn.execute("SELECT count(*) AS n FROM facts").fetchone()
             visible = conn.execute(
                 "SELECT count(*) AS n FROM facts f JOIN scopes s ON s.id = f.scope_id WHERE s.name = 'user-0'"
             ).fetchone()
-            conn.rollback()
         return {
             "recorded_at": datetime.now(UTC).isoformat(),
             "facts_written": args.facts,

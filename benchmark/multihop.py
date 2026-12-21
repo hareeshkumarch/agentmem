@@ -125,18 +125,7 @@ def evaluate(reads: ReadService, project: Project, asked: Sequence[Question], k:
 
 
 def reader(runtime: Runtime, link_seed_facts: int, link_damping: float) -> ReadService:
-    retrieval = runtime.settings.retrieval.model_copy(
-        update={"link_seed_facts": link_seed_facts, "link_damping": link_damping}
-    )
-    return ReadService(
-        Runtime(
-            db=runtime.db,
-            settings=runtime.settings.model_copy(update={"retrieval": retrieval}),
-            embedder=runtime.embedder,
-            extractor=None,
-            counter=runtime.counter,
-        )
-    )
+    return ReadService(runtime.with_retrieval(link_seed_facts=link_seed_facts, link_damping=link_damping))
 
 
 def run(args: argparse.Namespace) -> dict[str, object]:

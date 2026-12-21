@@ -58,10 +58,8 @@ WriteContextDep = Annotated[WriteContext, Depends(get_write_context)]
 
 
 def _stored(services: ServicesDep, claim: IdempotencyClaim) -> StoredResponse | None:
-    with services.runtime.db.connection(claim.project_id) as conn:
-        found = lookup(conn, claim)
-        conn.rollback()
-    return found
+    with services.runtime.db.read(claim.project_id) as conn:
+        return lookup(conn, claim)
 
 
 def run_once[T: BaseModel](

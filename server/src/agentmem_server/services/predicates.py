@@ -14,10 +14,8 @@ class PredicateService:
         self._rt = runtime
 
     def registered(self, project: Project) -> list[PredicateView]:
-        with self._rt.db.connection(project.id) as conn:
-            result = predicate_store.list_predicates(conn, project.id)
-            conn.rollback()
-        return result
+        with self._rt.db.read(project.id) as conn:
+            return predicate_store.list_predicates(conn, project.id)
 
     def register(self, project: Project, data: PredicateInput, ctx: WriteContext) -> PredicateView:
         name = predicate_store.predicate_name(data.name)

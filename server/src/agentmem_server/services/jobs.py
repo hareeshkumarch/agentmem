@@ -64,18 +64,14 @@ class JobService:
             return ctx.finish(conn, view)
 
     def get(self, project: Project, job_id: UUID) -> JobView:
-        with self._rt.db.connection(project.id) as conn:
-            view = job_store.get_job(conn, project.id, job_id)
-            conn.rollback()
-        return view
+        with self._rt.db.read(project.id) as conn:
+            return job_store.get_job(conn, project.id, job_id)
 
     def list(
         self, project: Project, statuses: list[JobStatus] | None, run_id: str | None, limit: int, offset: int
     ) -> list[JobView]:
-        with self._rt.db.connection(project.id) as conn:
-            views = job_store.list_jobs(conn, project.id, statuses, run_id, limit, offset)
-            conn.rollback()
-        return views
+        with self._rt.db.read(project.id) as conn:
+            return job_store.list_jobs(conn, project.id, statuses, run_id, limit, offset)
 
     def cancel(self, project: Project, job_id: UUID) -> JobView:
         with self._rt.db.transaction(project.id) as conn:
@@ -110,18 +106,16 @@ class JobWorker:
 
     def _checkpoint(self, job: ClaimedJob) -> Callable[[], None]:
         def check() -> None:
-            with self._rt.db.connection(job.project_id) as conn:
+            with self._rt.db.read(job.project_id) as conn:
                 stop = job_store.cancel_requested(conn, job.id, self.name)
-                conn.rollback()
             if stop:
                 raise CancelledError("the job was cancelled before its writes were applied")
 
         return check
 
     def _stored(self, claim: IdempotencyClaim) -> dict[str, Any] | None:
-        with self._rt.db.connection(claim.project_id) as conn:
+        with self._rt.db.read(claim.project_id) as conn:
             found = lookup(conn, claim)
-            conn.rollback()
         return found.body if found is not None else None
 
     def run_once(self) -> bool:
@@ -155,9 +149,8 @@ class JobWorker:
         checkpoint = self._checkpoint(job)
         try:
             checkpoint()
-            with self._rt.db.connection(job.project_id) as conn:
+            with self._rt.db.read(job.project_id) as conn:
                 project = load_project(conn, job.project_id)
-                conn.rollback()
             result = self._ingest.ingest(
                 project,
                 ScopeRef.model_validate(job.scope),

@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-12-21T15:35:49.841563+00:00",
+  "recorded_at": "2026-12-21T15:48:31.134328+00:00",
   "people": 1000,
   "facts": 2900,
   "k": 10,
@@ -13,27 +13,27 @@
       "answer_in_top_k": 1,
       "answer_in_top_k_share": 0.005,
       "answer_first": 0,
-      "mean_rank_when_found": 10.0,
+      "mean_rank_when_found": 6.0,
       "search": {
         "count": 200,
-        "p50_ms": 17.41,
-        "p95_ms": 20.79,
-        "p99_ms": 22.69,
-        "mean_ms": 17.29
+        "p50_ms": 22.14,
+        "p95_ms": 29.92,
+        "p99_ms": 32.52,
+        "mean_ms": 23.22
       }
     },
     "direct": {
       "questions": 200,
       "answer_in_top_k": 200,
       "answer_in_top_k_share": 1.0,
-      "answer_first": 196,
-      "mean_rank_when_found": 1.02,
+      "answer_first": 199,
+      "mean_rank_when_found": 1.01,
       "search": {
         "count": 200,
-        "p50_ms": 15.41,
-        "p95_ms": 18.56,
-        "p99_ms": 19.7,
-        "mean_ms": 15.58
+        "p50_ms": 23.14,
+        "p95_ms": 29.03,
+        "p99_ms": 32.1,
+        "mean_ms": 23.87
       }
     }
   },
@@ -41,16 +41,16 @@
     "damping 0.5": {
       "one_hop": {
         "questions": 200,
-        "answer_in_top_k": 12,
-        "answer_in_top_k_share": 0.06,
+        "answer_in_top_k": 9,
+        "answer_in_top_k_share": 0.045,
         "answer_first": 1,
-        "mean_rank_when_found": 3.92,
+        "mean_rank_when_found": 3.67,
         "search": {
           "count": 200,
-          "p50_ms": 19.58,
-          "p95_ms": 24.42,
-          "p99_ms": 25.77,
-          "mean_ms": 19.96
+          "p50_ms": 24.56,
+          "p95_ms": 30.53,
+          "p99_ms": 33.52,
+          "mean_ms": 25.16
         }
       },
       "direct": {
@@ -61,26 +61,26 @@
         "mean_rank_when_found": 1.0,
         "search": {
           "count": 200,
-          "p50_ms": 20.13,
-          "p95_ms": 23.84,
-          "p99_ms": 27.39,
-          "mean_ms": 19.99
+          "p50_ms": 22.54,
+          "p95_ms": 26.34,
+          "p99_ms": 27.84,
+          "mean_ms": 22.91
         }
       }
     },
     "damping 0.6": {
       "one_hop": {
         "questions": 200,
-        "answer_in_top_k": 65,
-        "answer_in_top_k_share": 0.325,
-        "answer_first": 1,
-        "mean_rank_when_found": 8.12,
+        "answer_in_top_k": 55,
+        "answer_in_top_k_share": 0.275,
+        "answer_first": 2,
+        "mean_rank_when_found": 7.82,
         "search": {
           "count": 200,
-          "p50_ms": 20.15,
-          "p95_ms": 25.05,
-          "p99_ms": 28.4,
-          "mean_ms": 20.28
+          "p50_ms": 22.93,
+          "p95_ms": 26.63,
+          "p99_ms": 28.69,
+          "mean_ms": 22.93
         }
       },
       "direct": {
@@ -91,40 +91,40 @@
         "mean_rank_when_found": 1.0,
         "search": {
           "count": 200,
-          "p50_ms": 18.57,
-          "p95_ms": 22.38,
-          "p99_ms": 26.33,
-          "mean_ms": 18.71
+          "p50_ms": 23.15,
+          "p95_ms": 26.77,
+          "p99_ms": 28.75,
+          "mean_ms": 23.36
         }
       }
     },
     "damping 0.7": {
       "one_hop": {
         "questions": 200,
-        "answer_in_top_k": 186,
-        "answer_in_top_k_share": 0.93,
-        "answer_first": 1,
-        "mean_rank_when_found": 5.58,
+        "answer_in_top_k": 188,
+        "answer_in_top_k_share": 0.94,
+        "answer_first": 2,
+        "mean_rank_when_found": 5.57,
         "search": {
           "count": 200,
-          "p50_ms": 18.65,
-          "p95_ms": 21.76,
-          "p99_ms": 25.04,
-          "mean_ms": 18.55
+          "p50_ms": 22.51,
+          "p95_ms": 25.93,
+          "p99_ms": 31.46,
+          "mean_ms": 22.77
         }
       },
       "direct": {
         "questions": 200,
         "answer_in_top_k": 200,
         "answer_in_top_k_share": 1.0,
-        "answer_first": 184,
-        "mean_rank_when_found": 1.08,
+        "answer_first": 176,
+        "mean_rank_when_found": 1.12,
         "search": {
           "count": 200,
-          "p50_ms": 17.52,
-          "p95_ms": 22.07,
-          "p99_ms": 23.3,
-          "mean_ms": 17.9
+          "p50_ms": 22.38,
+          "p95_ms": 25.94,
+          "p99_ms": 29.75,
+          "mean_ms": 22.71
         }
       }
     },
@@ -133,14 +133,44 @@
         "questions": 200,
         "answer_in_top_k": 193,
         "answer_in_top_k_share": 0.965,
-        "answer_first": 8,
-        "mean_rank_when_found": 4.63,
+        "answer_first": 6,
+        "mean_rank_when_found": 4.64,
         "search": {
           "count": 200,
-          "p50_ms": 18.56,
-          "p95_ms": 21.88,
-          "p99_ms": 25.95,
-          "mean_ms": 18.77
+          "p50_ms": 23.21,
+          "p95_ms": 27.28,
+          "p99_ms": 29.5,
+          "mean_ms": 23.5
+        }
+      },
+      "direct": {
+        "questions": 200,
+        "answer_in_top_k": 200,
+        "answer_in_top_k_share": 1.0,
+        "answer_first": 130,
+        "mean_rank_when_found": 1.39,
+        "search": {
+          "count": 200,
+          "p50_ms": 25.02,
+          "p95_ms": 30.26,
+          "p99_ms": 33.14,
+          "mean_ms": 25.42
+        }
+      }
+    },
+    "damping 0.9": {
+      "one_hop": {
+        "questions": 200,
+        "answer_in_top_k": 194,
+        "answer_in_top_k_share": 0.97,
+        "answer_first": 8,
+        "mean_rank_when_found": 4.61,
+        "search": {
+          "count": 200,
+          "p50_ms": 22.72,
+          "p95_ms": 25.13,
+          "p99_ms": 26.86,
+          "mean_ms": 22.62
         }
       },
       "direct": {
@@ -148,73 +178,43 @@
         "answer_in_top_k": 200,
         "answer_in_top_k_share": 1.0,
         "answer_first": 120,
-        "mean_rank_when_found": 1.44,
+        "mean_rank_when_found": 1.51,
         "search": {
           "count": 200,
-          "p50_ms": 18.5,
-          "p95_ms": 22.9,
-          "p99_ms": 24.77,
-          "mean_ms": 18.53
-        }
-      }
-    },
-    "damping 0.9": {
-      "one_hop": {
-        "questions": 200,
-        "answer_in_top_k": 193,
-        "answer_in_top_k_share": 0.965,
-        "answer_first": 12,
-        "mean_rank_when_found": 4.53,
-        "search": {
-          "count": 200,
-          "p50_ms": 18.13,
-          "p95_ms": 22.4,
-          "p99_ms": 24.23,
-          "mean_ms": 18.27
-        }
-      },
-      "direct": {
-        "questions": 200,
-        "answer_in_top_k": 200,
-        "answer_in_top_k_share": 1.0,
-        "answer_first": 114,
-        "mean_rank_when_found": 1.59,
-        "search": {
-          "count": 200,
-          "p50_ms": 18.86,
-          "p95_ms": 22.24,
-          "p99_ms": 23.24,
-          "mean_ms": 18.67
+          "p50_ms": 25.48,
+          "p95_ms": 31.09,
+          "p99_ms": 33.89,
+          "mean_ms": 25.79
         }
       }
     },
     "damping 1.0": {
       "one_hop": {
         "questions": 200,
-        "answer_in_top_k": 198,
-        "answer_in_top_k_share": 0.99,
-        "answer_first": 12,
-        "mean_rank_when_found": 4.11,
+        "answer_in_top_k": 199,
+        "answer_in_top_k_share": 0.995,
+        "answer_first": 8,
+        "mean_rank_when_found": 4.13,
         "search": {
           "count": 200,
-          "p50_ms": 18.57,
-          "p95_ms": 22.6,
-          "p99_ms": 24.11,
-          "mean_ms": 18.8
+          "p50_ms": 25.25,
+          "p95_ms": 31.57,
+          "p99_ms": 33.43,
+          "mean_ms": 25.94
         }
       },
       "direct": {
         "questions": 200,
         "answer_in_top_k": 200,
         "answer_in_top_k_share": 1.0,
-        "answer_first": 114,
-        "mean_rank_when_found": 1.65,
+        "answer_first": 120,
+        "mean_rank_when_found": 1.58,
         "search": {
           "count": 200,
-          "p50_ms": 19.18,
-          "p95_ms": 22.17,
-          "p99_ms": 23.61,
-          "mean_ms": 18.94
+          "p50_ms": 22.89,
+          "p95_ms": 27.3,
+          "p99_ms": 28.14,
+          "mean_ms": 23.32
         }
       }
     }

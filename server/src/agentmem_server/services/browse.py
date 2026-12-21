@@ -19,10 +19,8 @@ class BrowseService:
         self._rt = runtime
 
     def scopes(self, project: Project) -> list[ScopeView]:
-        with self._rt.db.connection(project.id) as conn:
-            result = list_scopes(conn, project)
-            conn.rollback()
-        return result
+        with self._rt.db.read(project.id) as conn:
+            return list_scopes(conn, project)
 
     def entities(
         self, project: Project, scope: ScopeRef, query: str | None, limit: int, offset: int
@@ -69,8 +67,6 @@ class BrowseService:
         return self._visible(project, scope, lambda conn, visible: fact_store.get_fact(conn, fact_id, visible))
 
     def _visible[T](self, project: Project, scope: ScopeRef, read: Callable[[Connection, list[UUID]], T]) -> T:
-        with self._rt.db.connection(project.id) as conn:
+        with self._rt.db.read(project.id) as conn:
             visible = resolve_visible(conn, project, scope, create=False)
-            result = read(conn, visible)
-            conn.rollback()
-        return result
+            return read(conn, visible)

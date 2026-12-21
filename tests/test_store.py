@@ -166,7 +166,7 @@ def test_fact_from_other_scope_cannot_be_corrected(runtime, project):
 
 def test_database_rejects_overlapping_current_values(runtime, project):
     remember(runtime, project, "lives_in", "Pune")
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         row = conn.execute(
             "SELECT * FROM facts WHERE project_id = %s AND superseded_at IS NULL", (project.id,)
         ).fetchone()
@@ -179,7 +179,6 @@ def test_database_rejects_overlapping_current_values(runtime, project):
                 "'unknown')",
                 (project.id, row["scope_id"], row["subject_id"]),
             )
-        conn.rollback()
 
 
 def test_predicate_cardinality_change_is_checked(runtime, project):
@@ -198,7 +197,7 @@ def test_operations_log_names_the_rule(runtime, project):
     ctx = WriteContext(actor="test", run_id="run-1", step=3)
     remember(runtime, project, "lives_in", "Pune", ctx=ctx)
     remember(runtime, project, "lives_in", "Hyderabad", start=DEC2, ctx=ctx)
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         rules = [
             row["rule"]
             for row in conn.execute(
@@ -206,7 +205,6 @@ def test_operations_log_names_the_rule(runtime, project):
                 (project.id,),
             ).fetchall()
         ]
-        conn.rollback()
     assert "supersede: lives_in is single-valued" in rules
     assert any(rule.startswith("add:") for rule in rules)
 

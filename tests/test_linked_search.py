@@ -15,16 +15,7 @@ QUESTION = "where does the manager of Asha Rao live"
 
 
 def _reader(runtime: Runtime, seeds: int) -> ReadService:
-    retrieval = runtime.settings.retrieval.model_copy(update={"link_seed_facts": seeds})
-    return ReadService(
-        Runtime(
-            db=runtime.db,
-            settings=runtime.settings.model_copy(update={"retrieval": retrieval}),
-            embedder=runtime.embedder,
-            extractor=None,
-            counter=runtime.counter,
-        )
-    )
+    return ReadService(runtime.with_retrieval(link_seed_facts=seeds))
 
 
 def _hits(runtime: Runtime, project: Project, seeds: int, request: SearchRequest, scope: ScopeRef = USER):

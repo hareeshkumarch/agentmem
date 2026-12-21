@@ -69,7 +69,7 @@ agentmem's drift suite (`benchmark/drift.py`, 1,300 generated scenarios, 2,300 q
 1. **No public end-to-end scores.** LoCoMo and LongMemEval need an LLM for extraction and answering. Running them needs an API key and a budget, which is your call.
 2. **No real embedding model measured here.** This machine cannot download model weights, so every number above uses the hashing embedder. A real model adds its own time per query and changes recall.
 3. **Extraction quality is unmeasured.** The resolver is tested; how well the LLM turns conversation into claims is not.
-4. **One hop only.** Since Dec 21, search follows the entity a top result points to ("Asha reports to Ravi", so Ravi's facts), which took one-hop questions from 1 to 186 of 200 in `benchmark/multihop.py`. Longer chains still need separate searches; Zep, Graphiti and Cognee walk a graph.
+4. **One hop only.** Since Dec 21, search follows the entity a top result points to ("Asha reports to Ravi", so Ravi's facts), which took one-hop questions from 1 to 188 of 200 in `benchmark/multihop.py`. Longer chains still need separate searches; Zep, Graphiti and Cognee walk a graph.
 5. **Write throughput.** 131 resolved writes per second on 4 CPUs is enough for a team pilot, below a plain insert path.
 6. **Postgres only, self-hosted only, Python SDK only.** The others offer hosted services, more stores and TypeScript clients.
 7. **Small community.** No production users yet.

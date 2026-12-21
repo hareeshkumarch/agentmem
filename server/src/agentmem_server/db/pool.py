@@ -108,6 +108,13 @@ class Database:
             yield conn
 
     @contextmanager
+    def read(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
+        with self._pool.connection() as conn:
+            self._tenants.apply(conn, project_id, system)
+            with conn.transaction(force_rollback=True):
+                yield conn
+
+    @contextmanager
     def transaction(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
         with self._pool.connection() as conn:
             self._tenants.apply(conn, project_id, system)

@@ -12,10 +12,10 @@ from agentmem_server.domain.models import ScopeRef, TimeFilter
 from agentmem_server.services.browse import BrowseService
 from agentmem_server.services.changes import ChangeService
 from agentmem_server.services.entities import EntityService
-from agentmem_server.services.erase import EraseService
+from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.expiry import ExpiryService
 from agentmem_server.services.ingest import IngestService
-from agentmem_server.services.inspect import InspectService
+from agentmem_server.services.inspection import InspectService
 from agentmem_server.services.jobs import JobService
 from agentmem_server.services.policy import PolicyService
 from agentmem_server.services.predicates import PredicateService

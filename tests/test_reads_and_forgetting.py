@@ -9,9 +9,9 @@ from agentmem_server.domain.errors import ValidationFailedError
 from agentmem_server.domain.inputs import EpisodeInput, PredicateInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
 from agentmem_server.domain.reads import ContextRequest, SearchRequest
-from agentmem_server.services.erase import EraseService
+from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.ingest import IngestService
-from agentmem_server.services.inspect import InspectService
+from agentmem_server.services.inspection import InspectService
 from agentmem_server.services.predicates import PredicateService
 from agentmem_server.services.reads import ReadService
 from agentmem_server.store.log import WriteContext
@@ -137,14 +137,13 @@ def test_erase_fact_removes_everything_and_verifies(runtime, project):
     assert report.verified, report
     assert report.deleted["facts"] == 1 and report.deleted["episodes"] == 1
     assert current(runtime, project, "home_address", TimeFilter(include_history=True)) == []
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         leftovers = conn.execute(
             "SELECT (SELECT count(*) FROM reads WHERE project_id = %(p)s AND query ILIKE '%%baker%%') AS reads, "
             "(SELECT count(*) FROM episodes e JOIN scopes s ON s.id = e.scope_id "
             " WHERE s.project_id = %(p)s AND content ILIKE '%%baker%%') AS episodes",
             {"p": project.id},
         ).fetchone()
-        conn.rollback()
     assert leftovers == {"reads": 0, "episodes": 0}
     assert displays(current(runtime, project, "lives_in")) == ["Pune"]
     assert service.get_report(project, report.erasure_id).verified
@@ -193,12 +192,11 @@ def test_erase_text_redacts_shared_episode(runtime, project):
     )
     assert report.verified
     assert report.redacted["episodes"] == 1
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         row = conn.execute(
             "SELECT e.content FROM episodes e JOIN scopes s ON s.id = e.scope_id WHERE s.project_id = %s",
             (project.id,),
         ).fetchone()
-        conn.rollback()
     assert row is not None
     assert "4417" not in row["content"] and row["content"].endswith("and I like jazz.")
 
@@ -217,11 +215,10 @@ def test_erase_scope_removes_subtree_only(runtime, project):
     assert report.verified
     assert report.deleted["scopes"] == 1
     assert displays(current(runtime, project, "lives_in")) == ["Pune"]
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         count = conn.execute(
             "SELECT count(*) AS n FROM facts WHERE project_id = %s AND predicate = 'mood'", (project.id,)
         ).fetchone()
-        conn.rollback()
     assert count == {"n": 0}
 
 
@@ -256,12 +253,11 @@ def test_verification_fails_when_copy_survives_in_subscope(runtime, project):
 
 
 def _episode_with(runtime, project, needle: str, scope_kind: str = "user"):
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         row = conn.execute(
             "SELECT e.id FROM episodes e JOIN scopes s ON s.id = e.scope_id "
             "WHERE s.project_id = %s AND strpos(e.content, %s) > 0 AND s.kind = %s",
             (project.id, needle, scope_kind),
         ).fetchone()
-        conn.rollback()
     assert row is not None
     return row["id"]

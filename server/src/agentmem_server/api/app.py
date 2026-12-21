@@ -17,7 +17,7 @@ from agentmem_server.api.routes import (
     changes,
     entities,
     erasure,
-    inspect,
+    inspection,
     jobs,
     maintenance,
     memory,
@@ -99,9 +99,8 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict[str, str | None]:
-        with active.db.connection() as conn:
+        with active.db.read() as conn:
             conn.execute("SELECT 1")
-            conn.rollback()
         return {
             "status": "ok",
             "vector_index": active.vector_indexes.status,
@@ -109,7 +108,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         }
 
     app.include_router(memory.router)
-    app.include_router(inspect.router)
+    app.include_router(inspection.router)
     app.include_router(entities.router)
     app.include_router(predicates.router)
     app.include_router(erasure.router)

@@ -6,7 +6,7 @@ from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.errors import ErasedContentError
 from agentmem_server.domain.inputs import EpisodeInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
-from agentmem_server.services.erase import EraseService
+from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.store.log import WriteContext
 
@@ -33,11 +33,10 @@ def test_override_restores_and_is_logged(runtime, project):
     _erase_fact(runtime, project, first.changes[0].result_fact_id)
     remember(runtime, project, "home_address", value="12 Baker Street", allow_erased=True)
     assert displays(current(runtime, project, "home_address")) == ["12 Baker Street"]
-    with runtime.db.connection(project.id) as conn:
+    with runtime.db.read(project.id) as conn:
         row = conn.execute(
             "SELECT count(*) AS n FROM operations WHERE project_id = %s AND kind = 'erase_override'", (project.id,)
         ).fetchone()
-        conn.rollback()
     assert row == {"n": 1}
 
 

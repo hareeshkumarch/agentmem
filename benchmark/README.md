@@ -196,14 +196,14 @@ The exact-vector variants moved by up to 10 ms between the two rounds on the sam
 
 | Link damping | One-hop answer in top 10 | Direct answer in top 10 | Direct answer first |
 |---|---|---|---|
-| links off | 1 of 200 | 200 of 200 | 196 |
-| 0.5 | 12 | 200 | 200 |
-| 0.6 | 65 | 200 | 200 |
-| **0.7 (default)** | **186** | **200** | **184** |
-| 0.8 | 193 | 200 | 120 |
-| 1.0 | 198 | 200 | 114 |
+| links off | 1 of 200 | 200 of 200 | 199 |
+| 0.5 | 9 | 200 | 200 |
+| 0.6 | 55 | 200 | 200 |
+| **0.7 (default)** | **188** | **200** | **176** |
+| 0.8 | 193 | 200 | 130 |
+| 1.0 | 199 | 200 | 120 |
 
-0.7 is the default because it answers almost every one-hop question while the direct answer stays in the top 10 every time and first 184 times out of 200. Following links added about 1 ms per search here. The drift suite stays at 2,300 of 2,300.
+0.7 is the default because it answers almost every one-hop question while the direct answer stays in the top 10 every time and first 176 times out of 200; when it is not first it is second. Search time stayed within run-to-run noise (22 to 25 ms p50). The drift suite stays at 2,300 of 2,300.
 
 ### Recall (`recall.py`)
 

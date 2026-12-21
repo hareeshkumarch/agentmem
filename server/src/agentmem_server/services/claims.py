@@ -218,11 +218,11 @@ def _apply_actions(
             fact_store.add_source(conn, action.fact_id, source.episode_id, source.span, source.extractor_version)
             touched.append(action.fact_id)
             result_id = action.fact_id
-        elif isinstance(action, CloseVersion):
+        elif isinstance(action, CloseVersion | Contest | Reopen):
             version = fact_store.new_version(
                 conn,
                 action.fact_id,
-                status=FactStatus.ASSERTED,
+                status=FactStatus.CONTESTED if isinstance(action, Contest) else FactStatus.ASSERTED,
                 valid_to=action.valid_to,
                 end_reason=action.reason,
                 stamp=stamp,
@@ -233,26 +233,6 @@ def _apply_actions(
             valid_to = row["valid_to"] if row is not None else None
             version = fact_store.new_version(
                 conn, action.fact_id, status=FactStatus.RETRACTED, valid_to=valid_to, end_reason=None, stamp=stamp
-            )
-            touched.extend([action.fact_id, version])
-        elif isinstance(action, Contest):
-            version = fact_store.new_version(
-                conn,
-                action.fact_id,
-                status=FactStatus.CONTESTED,
-                valid_to=action.valid_to,
-                end_reason=action.reason,
-                stamp=stamp,
-            )
-            touched.extend([action.fact_id, version])
-        elif isinstance(action, Reopen):
-            version = fact_store.new_version(
-                conn,
-                action.fact_id,
-                status=FactStatus.ASSERTED,
-                valid_to=action.valid_to,
-                end_reason=action.reason,
-                stamp=stamp,
             )
             touched.extend([action.fact_id, version])
         else:

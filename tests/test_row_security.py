@@ -25,37 +25,33 @@ def two_projects(runtime: Runtime) -> tuple[Project, Project]:
 
 
 def visible_counts(runtime: Runtime, viewer: Project | None, owner: Project) -> dict[str, int]:
-    with runtime.db.connection(viewer.id if viewer is not None else None) as conn:
-        counts = {
+    with runtime.db.read(viewer.id if viewer is not None else None) as conn:
+        return {
             table: int(
                 conn.execute(f"SELECT count(*) AS n FROM {table} WHERE project_id = %s", (owner.id,)).fetchone()["n"]
             )
             for table in ["scopes", "episodes", "entities", "entity_aliases", "facts", "fact_embeddings", "operations"]
         }
-        conn.rollback()
-    return counts
 
 
 def test_the_pool_runs_as_a_role_that_row_security_applies_to(runtime: Runtime):
-    with runtime.db.connection() as conn:
+    with runtime.db.read() as conn:
         row = conn.execute(
             "SELECT current_user AS who, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user"
         ).fetchone()
-        conn.rollback()
     assert row is not None
     assert row["who"] == runtime.settings.database_role
     assert not row["rolsuper"] and not row["rolbypassrls"]
 
 
 def test_every_table_with_a_project_column_is_protected(runtime: Runtime):
-    with runtime.db.connection(system=True) as conn:
+    with runtime.db.read(system=True) as conn:
         rows = conn.execute(
             "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c "
             "JOIN pg_namespace n ON n.oid = c.relnamespace "
             "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'project_id' AND NOT a.attisdropped "
             "WHERE n.nspname = 'public' AND c.relkind = 'r'"
         ).fetchall()
-        conn.rollback()
     unprotected = [
         row["relname"]
         for row in rows

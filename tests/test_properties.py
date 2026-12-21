@@ -11,7 +11,7 @@ from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.errors import ErasedContentError
 from agentmem_server.domain.inputs import RetractionInput
 from agentmem_server.domain.models import TimeFilter
-from agentmem_server.services.erase import EraseService
+from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.writes import WriteService
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import ensure_project
@@ -156,15 +156,13 @@ def test_random_histories_keep_bitemporal_invariants(runtime, ops):
                 project, USER, EraseRequest(target=EraseTargetKind.FACT, fact_id=target.id), WriteContext()
             )
             assert not report.leftover_rows
-            with runtime.db.connection(system=True) as conn:
+            with runtime.db.read(system=True) as conn:
                 rows = conn.execute("SELECT id FROM facts WHERE lineage_id = %s", (target.lineage_id,)).fetchall()
-                conn.rollback()
             assert rows == []
-            with runtime.db.connection(system=True) as conn:
+            with runtime.db.read(system=True) as conn:
                 gone = conn.execute(
                     "SELECT target_id FROM tombstones WHERE lineage_id = %s", (target.lineage_id,)
                 ).fetchall()
-                conn.rollback()
             erased.update(row["target_id"] for row in gone)
         all_rows = current(runtime, project, "home", TimeFilter(include_history=True))
         _assert_no_overlap(all_rows)

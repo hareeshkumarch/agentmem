@@ -24,9 +24,8 @@ def index_spec(
     runtime: Runtime, vectors: VectorTable = FACT_VECTORS, precision: VectorPrecision = VectorPrecision.FULL
 ) -> IndexSpec:
     model = runtime.embedder.model_id
-    with runtime.db.connection(system=True) as conn:
+    with runtime.db.read(system=True) as conn:
         dimensions = stored_dimensions(conn, model, vectors)
-        conn.rollback()
     if dimensions is None:
         dimensions = len(runtime.embedder.embed(["vector index dimension probe"])[0])
     retrieval = runtime.settings.retrieval

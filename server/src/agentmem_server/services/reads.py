@@ -6,9 +6,10 @@ from datetime import UTC, datetime
 from functools import partial
 from uuid import UUID
 
+from agentmem_server.db.pool import Connection
 from agentmem_server.domain.errors import ProviderError
-from agentmem_server.domain.models import ScopeRef
-from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
+from agentmem_server.domain.models import FactFilter, ScopeRef, TimeFilter
+from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchHit, SearchRequest, SearchResponse
 from agentmem_server.retrieval.packing import fact_line, pack
 from agentmem_server.retrieval.search import predecessors, search_facts
 from agentmem_server.services.expiry import sweep_expired
@@ -20,6 +21,10 @@ from agentmem_server.store.scopes import Project, resolve_visible
 from agentmem_server.telemetry import traced
 
 logger = logging.getLogger("agentmem.reads")
+
+
+def _reference(time: TimeFilter) -> datetime:
+    return time.as_of or time.known_at or datetime.now(UTC)
 
 
 class ReadService:
@@ -37,6 +42,35 @@ class ReadService:
             logger.warning("embedding failed, searching without vectors: %s", exc)
             return None, [f"vector search skipped: {exc}"]
 
+    def _search(
+        self,
+        conn: Connection,
+        visible: list[UUID],
+        query: str,
+        time: TimeFilter,
+        k: int,
+        filters: FactFilter | None,
+        vector: Sequence[float] | None,
+        reference: datetime,
+    ) -> list[SearchHit]:
+        model = self._rt.embedder.model_id
+        return search_facts(
+            conn,
+            visible=visible,
+            query=query,
+            time=time,
+            k=k,
+            model=model,
+            vector=vector,
+            index=self._rt.vector_indexes.shape_for(model),
+            iterative_scan=self._rt.vector_indexes.iterative_scan,
+            filters=filters,
+            settings=self._rt.settings.retrieval,
+            reference_time=reference,
+            numbers_must_match=self._rt.entity_thresholds.numbers_must_match,
+            run=partial(self._rt.db.run_in_snapshot, conn),
+        )
+
     def _prepare(self, project: Project, scope: ScopeRef, ctx: WriteContext) -> tuple[UUID, list[UUID]]:
         with self._rt.db.transaction(project.id) as conn:
             visible = resolve_visible(conn, project, scope, create=True)
@@ -52,21 +86,8 @@ class ReadService:
         vector, degraded = self._query_vector(request.query)
         scope_id, visible = self._prepare(project, scope, ctx)
         with self._rt.db.snapshot(project.id) as conn:
-            hits = search_facts(
-                conn,
-                visible=visible,
-                query=request.query,
-                time=time,
-                k=self._k(request.k),
-                model=self._rt.embedder.model_id,
-                vector=vector,
-                index=self._rt.vector_indexes.shape_for(self._rt.embedder.model_id),
-                iterative_scan=self._rt.vector_indexes.iterative_scan,
-                filters=request.filters,
-                settings=self._rt.settings.retrieval,
-                reference_time=time.as_of or time.known_at or datetime.now(UTC),
-                numbers_must_match=self._rt.entity_thresholds.numbers_must_match,
-                run=partial(self._rt.db.run_in_snapshot, conn),
+            hits = self._search(
+                conn, visible, request.query, time, self._k(request.k), request.filters, vector, _reference(time)
             )
             read_id = record_read(
                 conn,
@@ -87,24 +108,18 @@ class ReadService:
         time = request.time
         vector, degraded = self._query_vector(request.query)
         retrieval = self._rt.settings.retrieval
-        reference = time.as_of or time.known_at or datetime.now(UTC)
+        reference = _reference(time)
         scope_id, visible = self._prepare(project, scope, ctx)
         with self._rt.db.snapshot(project.id) as conn:
-            hits = search_facts(
+            hits = self._search(
                 conn,
-                visible=visible,
-                query=request.query,
-                time=time,
-                k=self._k(request.k or retrieval.max_k),
-                model=self._rt.embedder.model_id,
-                vector=vector,
-                index=self._rt.vector_indexes.shape_for(self._rt.embedder.model_id),
-                iterative_scan=self._rt.vector_indexes.iterative_scan,
-                filters=request.filters,
-                settings=retrieval,
-                reference_time=reference,
-                numbers_must_match=self._rt.entity_thresholds.numbers_must_match,
-                run=partial(self._rt.db.run_in_snapshot, conn),
+                visible,
+                request.query,
+                time,
+                self._k(request.k or retrieval.max_k),
+                request.filters,
+                vector,
+                reference,
             )
             facts = [hit.fact for hit in hits]
             previous = predecessors(conn, facts, time)

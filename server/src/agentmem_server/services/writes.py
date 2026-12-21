@@ -226,7 +226,7 @@ class WriteService:
         self, project: Project, scope: ScopeRef, fact_id: UUID, target_kind: ScopeKind, ctx: WriteContext
     ) -> WriteResult:
         model = self._rt.embedder.model_id
-        with self._rt.db.connection(project.id) as conn:
+        with self._rt.db.read(project.id) as conn:
             fact = fact_store.get_fact(conn, fact_id, resolve_visible(conn, project, scope, create=False))
             if fact.superseded_at is not None or fact.status is not FactStatus.ASSERTED:
                 raise ConflictError("only a current, asserted fact can be published")
@@ -235,7 +235,6 @@ class WriteService:
                 "SELECT embedding FROM fact_embeddings WHERE fact_id = %s AND model = %s", (fact.id, model)
             ).fetchone()
             sources = [str(source.episode_id) for source in fact_store.fact_sources(conn, fact.id)]
-            conn.rollback()
         object_name = fact.object.entity.name if fact.object.entity is not None else None
         vectors = self._rt.embed_many([fact.subject.name, object_name or "", fact.statement])
         embedding = stored["embedding"].to_list() if stored is not None else vectors[fact.statement]
@@ -335,13 +334,12 @@ class WriteService:
     def correct(
         self, project: Project, scope: ScopeRef, fact_id: UUID, data: CorrectionInput, ctx: WriteContext
     ) -> WriteResult:
-        with self._rt.db.connection(project.id) as conn:
+        with self._rt.db.read(project.id) as conn:
             visible = resolve_visible(conn, project, scope, create=False)
             target = fact_store.get_fact(conn, fact_id, visible)
             object_name = None
             if data.object.entity_id is not None:
                 object_name = get_entity(conn, data.object.entity_id, visible).name
-            conn.rollback()
         names = _Names(subject=target.subject.name, object_entity=data.object.entity or object_name)
         value = "" if data.object.value is None else str(data.object.value)
         draft = data.statement or _default_statement(
@@ -475,13 +473,12 @@ class WriteService:
         needs_subject = subject is None and data.subject_id is not None
         needs_object = data.object is not None and data.object.entity_id is not None
         if needs_subject or needs_object:
-            with self._rt.db.connection(project.id) as conn:
+            with self._rt.db.read(project.id) as conn:
                 visible = resolve_visible(conn, project, scope, create=False)
                 if needs_subject and data.subject_id is not None:
                     subject = get_entity(conn, data.subject_id, visible).name
                 if needs_object and data.object is not None and data.object.entity_id is not None:
                     object_entity = get_entity(conn, data.object.entity_id, visible).name
-                conn.rollback()
         if subject is None:
             raise ValidationFailedError("subject is required")
         return _Names(subject=subject, object_entity=object_entity)

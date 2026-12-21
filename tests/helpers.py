@@ -75,9 +75,8 @@ def displays(facts: list[FactView]) -> list[str]:
 
 
 def db_now(runtime: Runtime) -> datetime:
-    with runtime.db.connection(system=True) as conn:
+    with runtime.db.read(system=True) as conn:
         row = conn.execute("SELECT clock_timestamp() AS now").fetchone()
-        conn.rollback()
     assert row is not None
     value: datetime = row["now"]
     return value

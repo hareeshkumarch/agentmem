@@ -19,25 +19,64 @@ class TermStats:
     def weight(self) -> float:
         return math.log1p((self.sample - self.docs + 0.5) / (self.docs + 0.5))
 
-    def is_common(self, share: float) -> bool:
-        return self.docs > share * self.sample
+    def is_common(self, share: float, min_sample: int) -> bool:
+        return self.sample >= min_sample and self.docs > share * self.sample
 
 
-def term_stats(conn: Connection, visible: Sequence[UUID], terms: Sequence[str], sample: int) -> list[TermStats]:
+@dataclass(frozen=True)
+class TextMatch:
+    ids: list[UUID]
+    grounded: bool
+
+
+@dataclass(frozen=True)
+class QueryTerms:
+    terms: list[TermStats]
+    together: int
+    share: float
+    min_sample: int
+
+    @property
+    def informative(self) -> list[TermStats]:
+        return [found for found in self.terms if not found.is_common(self.share, self.min_sample)]
+
+    @property
+    def common(self) -> list[TermStats]:
+        return [found for found in self.terms if found.is_common(self.share, self.min_sample)]
+
+    @property
+    def common_words_together_are_informative(self) -> bool:
+        common = self.common
+        return len(common) > 1 and self.together <= self.share * common[0].sample
+
+
+def query_terms_in(
+    conn: Connection, visible: Sequence[UUID], terms: Sequence[str], sample: int, share: float, min_sample: int
+) -> QueryTerms:
     if not terms:
-        return []
+        return QueryTerms(terms=[], together=0, share=share, min_sample=min_sample)
     rows = conn.execute(
         "WITH newest AS MATERIALIZED ("
         " SELECT tsvector_to_array(x.search_vector) AS terms FROM unnest(%s::uuid[]) AS s (id) CROSS JOIN LATERAL ("
         "  SELECT f.search_vector, f.recorded_at FROM facts f WHERE f.scope_id = s.id"
         "  ORDER BY f.recorded_at DESC LIMIT %s) x"
-        " ORDER BY x.recorded_at DESC LIMIT %s)"
-        " SELECT t.term, (SELECT count(*) FROM newest) AS sample,"
-        " (SELECT count(*) FROM newest n WHERE t.term = ANY(n.terms)) AS docs"
-        " FROM unnest(%s::text[]) WITH ORDINALITY AS t (term, ord) ORDER BY t.ord",
-        [list(visible), sample, sample, list(terms)],
+        " ORDER BY x.recorded_at DESC LIMIT %s),"
+        " size AS (SELECT count(*) AS n FROM newest),"
+        " counted AS MATERIALIZED ("
+        "  SELECT t.term, t.ord, (SELECT count(*) FROM newest n WHERE t.term = ANY(n.terms)) AS docs"
+        "  FROM unnest(%s::text[]) WITH ORDINALITY AS t (term, ord)),"
+        " common AS (SELECT array_agg(c.term) AS terms FROM counted c, size WHERE c.docs > %s * size.n)"
+        " SELECT c.term, c.docs, size.n AS sample,"
+        " (SELECT count(*) FROM newest n, common m WHERE n.terms @> m.terms) AS together"
+        " FROM counted c, size ORDER BY c.ord",
+        [list(visible), sample, sample, list(terms), share],
     ).fetchall()
-    return [TermStats(term=row["term"], docs=int(row["docs"]), sample=int(row["sample"])) for row in rows]
+    return QueryTerms(
+        terms=[TermStats(term=row["term"], docs=int(row["docs"]), sample=int(row["sample"])) for row in rows],
+        together=int(rows[0]["together"]) if rows else 0,
+        share=share,
+        min_sample=min_sample,
+    )
 
 
 def _scored(
@@ -93,19 +132,19 @@ def text_ranked(
     *,
     sample: int,
     common_share: float,
+    min_sample: int,
     per_term: int,
     limit: int,
-) -> list[UUID]:
-    stats = term_stats(conn, visible, terms, sample)
-    informative = [found for found in stats if not found.is_common(common_share)]
-    if informative:
-        ranked = _scored(conn, visible, clause, informative, stats, per_term, limit)
+) -> TextMatch:
+    found = query_terms_in(conn, visible, terms, sample, common_share, min_sample)
+    if found.informative:
+        ranked = _scored(conn, visible, clause, found.informative, found.terms, per_term, limit)
         if ranked:
-            return ranked
-    common = [found for found in stats if found.is_common(common_share)]
+            return TextMatch(ranked, grounded=True)
+    common = found.common
     if not common:
-        return []
+        return TextMatch([], grounded=False)
     together = _all_of(conn, visible, clause, common, limit)
-    if together or len(common) == 1:
-        return together
-    return _scored(conn, visible, clause, common, common, limit, limit)
+    if together:
+        return TextMatch(together, grounded=found.common_words_together_are_informative)
+    return TextMatch(_scored(conn, visible, clause, common, common, limit, limit), grounded=False)

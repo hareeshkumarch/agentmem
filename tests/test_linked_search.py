@@ -23,8 +23,8 @@ def _hits(runtime: Runtime, project: Project, seeds: int, request: SearchRequest
 
 
 def _team(runtime: Runtime, project: Project) -> None:
-    remember(runtime, project, "reports_to", "Ravi Menon", subject="Asha Rao")
-    remember(runtime, project, "lives_in", "Pune", subject="Asha Rao")
+    remember(runtime, project, "reports_to", "Ravi Menon", subject="Asha Rao", start=datetime(2024, 1, 1, tzinfo=UTC))
+    remember(runtime, project, "lives_in", "Pune", subject="Asha Rao", start=datetime(2024, 1, 1, tzinfo=UTC))
     remember(runtime, project, "lives_in", "Chennai", subject="Ravi Menon", start=datetime(2025, 1, 1, tzinfo=UTC))
     remember(runtime, project, "lives_in", "Kochi", subject="Ravi Menon", start=datetime(2026, 6, 1, tzinfo=UTC))
     for index in range(30):

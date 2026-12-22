@@ -15,6 +15,7 @@ from agentmem_server.domain.models import FactFilter, FactView, TimeFilter
 from agentmem_server.domain.reads import SearchHit
 from agentmem_server.retrieval.fusion import FusedCandidate, recency_factor, reciprocal_rank_fusion
 from agentmem_server.retrieval.lexical import text_ranked
+from agentmem_server.retrieval.relevance import significant
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
@@ -196,6 +197,31 @@ def _linked_ranked(
     return [(row["id"], row["subject_id"]) for row in rows]
 
 
+def _without_chance_matches(
+    conn: Connection,
+    visible: Sequence[UUID],
+    model: str,
+    vector: Sequence[float],
+    ranked: Mapping[str, list[UUID]],
+    settings: RetrievalSettings,
+) -> list[UUID]:
+    lexical = {fact_id for name, found in ranked.items() if name != "vector" for fact_id in found}
+    alone = [fact_id for fact_id in ranked["vector"] if fact_id not in lexical]
+    with tracer.start_as_current_span("agentmem.search.relevance") as span:
+        kept = significant(
+            conn,
+            visible,
+            model,
+            vector,
+            alone,
+            sample=settings.relevance_null_sample,
+            false_hits=settings.relevance_false_hits,
+            min_sample=settings.statistics_min_sample,
+        )
+        span.set_attribute("agentmem.relevance.dropped", len(alone) - len(kept))
+    return [fact_id for fact_id in ranked["vector"] if fact_id in lexical or fact_id in kept]
+
+
 def _traced_channel[T: Sized](name: str, task: Callable[[Connection], T]) -> Callable[[Connection], T]:
     def run_channel(channel: Connection) -> T:
         with tracer.start_as_current_span("agentmem.search.channel") as span:
@@ -240,24 +266,33 @@ def search_facts(
             found = _vector_ranked(channel, visible, clause, model, vector, pool)
         return found
 
+    grounded: dict[str, bool] = {}
+
     def entity_channel(channel: Connection) -> list[UUID]:
         named = entities_named_in(
             channel, visible, query, settings.entity_match_threshold, numbers_must_match=numbers_must_match
         )
+        grounded["entity"] = bool(named)
         return _entity_ranked(channel, visible, clause, named, query, pool)
 
-    channels: dict[str, Callable[[Connection], list[UUID]]] = {
-        "vector": vector_channel,
-        "text": lambda channel: text_ranked(
+    def text_channel(channel: Connection) -> list[UUID]:
+        found = text_ranked(
             channel,
             visible,
             clause,
             query_terms(query),
             sample=settings.text_sample,
             common_share=settings.text_common_share,
+            min_sample=settings.statistics_min_sample,
             per_term=max(settings.text_term_candidates, pool),
             limit=pool,
-        ),
+        )
+        grounded["text"] = found.grounded
+        return found.ids
+
+    channels: dict[str, Callable[[Connection], list[UUID]]] = {
+        "vector": vector_channel,
+        "text": text_channel,
         "entity": entity_channel,
     }
     if settings.fuzzy_statements:
@@ -266,6 +301,10 @@ def search_facts(
         )
     traced = {name: _traced_channel(name, task) for name, task in channels.items()}
     ranked = run(traced) if run is not None else {name: task(conn) for name, task in traced.items()}
+    if not any(grounded.values()):
+        ranked["text"] = []
+    if vector is not None and settings.relevance_null_sample > 0:
+        ranked["vector"] = _without_chance_matches(conn, visible, model, vector, ranked, settings)
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     fields = fact_store.rank_fields(conn, list(fused))
 

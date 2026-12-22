@@ -80,6 +80,9 @@ class RetrievalSettings(BaseSettings):
     text_sample: int = Field(default=1000, ge=1)
     text_common_share: float = Field(default=0.2, gt=0.0, le=1.0)
     text_term_candidates: int = Field(default=200, ge=1)
+    relevance_null_sample: int = Field(default=200, ge=0)
+    relevance_false_hits: float = Field(default=0.01, gt=0.0)
+    statistics_min_sample: int = Field(default=30, ge=1)
     fuzzy_statements: bool = False
     change_note_window_days: float = 30.0
     default_k: int = 10

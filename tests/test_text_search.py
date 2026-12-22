@@ -63,13 +63,20 @@ def test_words_most_facts_share_still_narrow_the_rare_word_matches(runtime: Runt
     assert hits[0].fact.id == working
 
 
-def test_a_query_of_only_common_words_returns_facts_holding_all_of_them(runtime: Runtime, project: Project):
+def test_common_words_that_rarely_appear_together_find_the_facts_holding_both(runtime: Runtime, project: Project):
     for index in range(20):
         _note(runtime, project, f"Person {index}", f"Person {index} works at the depot")
-        _note(runtime, project, f"Person {index}", f"Person {index} lives at the coast")
-    hits = _text_only(runtime, project, "works at", k=5)
-    assert len(hits) == 5
-    assert all("works at" in hit.fact.statement for hit in hits)
+        _note(runtime, project, f"Person {index}", f"Person {index} lives near the coast")
+    paired = _note(runtime, project, "Hareesh", "Hareesh works near the depot")
+    hits = _text_only(runtime, project, "works near", k=5)
+    assert [hit.fact.id for hit in hits] == [paired]
+
+
+def test_common_words_that_usually_appear_together_find_nothing(runtime: Runtime, project: Project):
+    for index in range(20):
+        _note(runtime, project, f"Person {index}", f"Person {index} works at the depot")
+        _note(runtime, project, f"Person {index}", f"Person {index} lives near the coast")
+    assert _text_only(runtime, project, "works at", k=5) == []
 
 
 def test_a_word_missing_from_the_newest_facts_still_finds_older_ones(runtime: Runtime, project: Project):
@@ -97,9 +104,14 @@ def test_term_weights_fall_as_a_word_gets_more_common():
 
 
 def test_a_word_counts_as_common_only_above_the_share():
-    assert not TermStats("w", 20, 100).is_common(0.2)
-    assert TermStats("w", 21, 100).is_common(0.2)
-    assert not TermStats("w", 0, 0).is_common(0.2)
+    assert not TermStats("w", 20, 100).is_common(0.2, 30)
+    assert TermStats("w", 21, 100).is_common(0.2, 30)
+    assert not TermStats("w", 0, 0).is_common(0.2, 30)
+
+
+def test_no_word_is_common_in_a_sample_too_small_to_judge():
+    assert not TermStats("w", 29, 29).is_common(0.2, 30)
+    assert TermStats("w", 30, 30).is_common(0.2, 30)
 
 
 def _terms_of(runtime: Runtime, project: Project, fact_id: UUID) -> list[str]:

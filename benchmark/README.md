@@ -269,6 +269,26 @@ uv run python -m benchmark.repeat --runs 3 --facts 20000 --queries 500 --out ben
 
 On this machine a difference of about 3 ms in search median, or 5 per second in write throughput, is inside the run-to-run spread, so earlier single-run comparisons with gains that small do not show a real change. Three runs is still a small sample, and the spread on a shared or larger machine will differ.
 
+### Dropping matches that chance explains (Dec 22, later)
+
+Before this change every query got k results, because the vector step always returns its nearest facts. Search now keeps a result only when there is evidence for it:
+
+- **Words.** The text step answers only when a matched word is uncommon in the sampled facts, or when common words that rarely appear together appear together. A query of stop words alone gets nothing from it unless a name or an uncommon word grounds the query.
+- **Names.** A name matched by the entity step grounds the query.
+- **Meaning.** A fact found only by vector similarity has to stand out from chance. Search compares the query with the 200 newest facts in the searched scopes (`AGENTMEM_RETRIEVAL_RELEVANCE_NULL_SAMPLE`, 0 turns the cutoff off), takes their mean and spread, and keeps a vector-only fact when its similarity exceeds the normal quantile at which, over every row the vector index covers, about 0.01 unrelated facts would pass by chance (`AGENTMEM_RETRIEVAL_RELEVANCE_FALSE_HITS`). The floor adapts to the embedding model, because it is measured on the stored embeddings, and rises slowly as memory grows.
+- **Small memories.** With fewer than 30 facts in a sample (`AGENTMEM_RETRIEVAL_STATISTICS_MIN_SAMPLE`) there is too little to judge, so no word counts as common and no vector result is dropped.
+
+On the 100k database, 50 random letter strings of one to four words:
+
+| | Queries with any result | Results returned |
+|---|---|---|
+| Before | 50 of 50 | 500 |
+| After | 0 of 50 | 0 |
+
+Recall on the 200 benchmark questions is identical before and after, and identical to the code before the text-step change: precision at 10 0.6262, recall 1.0, reciprocal rank 0.9586, first hit right 0.9262 (`recall-100k-dec22-before-cutoff.json`, `recall-100k-dec22-after-cutoff.json`).
+
+Limits: the floor assumes the background similarities are roughly normal. The `hashing` stand-in embedder is not: a stop-word query such as "the and of" can share hashed features with one fact and pass. A query that half the memory answers equally well ("works at" when half the facts are jobs) returns nothing, because no result stands out.
+
 ### Recall (`recall.py`)
 
 ```bash

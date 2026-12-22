@@ -14,6 +14,7 @@ Rules:
 - Only extract what the episode states or plainly implies. Never add outside knowledge.
 - Skip greetings, small talk, questions, requests and anything only true for this moment.
 - The subject is the entity the fact is about. When the author speaks in the first person, the subject is the author's name.
+- known_entities lists entities memory already holds, each with a ref; related_current_facts says what is known about them. When the subject or object entity is one of them, set subject_ref or object_ref to its ref. When it shares a name with a known entity but the episode shows it is someone or something else, set subject_is_new or object_is_new to true and leave the ref null. Leave both unset when the episode does not tell.
 - Use a short snake_case predicate. Reuse a known predicate whenever one has the same meaning.
 - cardinality is "one" when a subject can hold only one value of the predicate at a time, otherwise "many".
 - When the object is a named entity, fill object_entity and set value_type to "entity". Otherwise fill object_value as text and set value_type to string, number, boolean or date (dates as ISO 8601).
@@ -32,11 +33,15 @@ class WireClaim(BaseModel):
 
     subject: str
     subject_type: str | None
+    subject_ref: str | None
+    subject_is_new: bool
     predicate: str
     predicate_description: str
     cardinality: Cardinality
     object_entity: str | None
     object_entity_type: str | None
+    object_ref: str | None
+    object_is_new: bool
     object_value: str | None
     value_type: ValueType
     statement: str
@@ -62,6 +67,7 @@ def render_request(request: ExtractionRequest) -> str:
             "author": request.author,
             "occurred_at": request.occurred_at.isoformat(),
         },
+        "known_entities": [entity.model_dump(mode="json") for entity in request.known_entities],
         "known_predicates": [predicate.model_dump(mode="json") for predicate in request.known_predicates],
         "related_current_facts": [fact.model_dump(mode="json") for fact in request.related_facts],
     }

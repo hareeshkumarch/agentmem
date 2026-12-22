@@ -1,9 +1,9 @@
 {
   "cases": 46,
-  "episodes": 125,
-  "labelled_claims": 140,
+  "episodes": 127,
+  "labelled_claims": 142,
   "extractor": "golden-labels/1",
-  "state_accuracy": 0.9901,
+  "state_accuracy": 1.0,
   "by_category": {
     "conversation": {
       "cases": 4,
@@ -32,8 +32,8 @@
     },
     "names": {
       "cases": 3,
-      "expectations": 3,
-      "expectations_met": 2
+      "expectations": 6,
+      "expectations_met": 6
     },
     "negation": {
       "cases": 6,
@@ -71,26 +71,9 @@
       "expectations_met": 2
     }
   },
-  "failures": {
-    "two-people-one-name": [
-      {
-        "subject": "Priya",
-        "predicate": "lives_in",
-        "as_of": null,
-        "wanted": [
-          "Chennai",
-          "Pune"
-        ],
-        "held": [
-          "Pune"
-        ]
-      }
-    ]
-  },
-  "known_limitations": {
-    "two-people-one-name": "Two different people both called Priya resolve to one entity, because nothing in a claim tells the resolver they differ."
-  },
-  "recorded_at": "2026-12-22T08:05:58.761312+00:00",
+  "failures": {},
+  "known_limitations": {},
+  "recorded_at": "2026-12-22T08:16:10.969973+00:00",
   "environment": {
     "cpu_count": 4,
     "memory_gib": 15.7,

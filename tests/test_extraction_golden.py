@@ -51,12 +51,12 @@ def test_model_claims_are_scored_against_the_labels():
     first, second = case.episodes
     labels = LabelledExtractor()
     labels.load(case)
-    right = labels.script[second.text][0].model_copy(
+    right = labels.claims(second.text)[0].model_copy(
         update={"subject": "hareesh", "valid_from": "2025-08-15T00:00:00Z"}
     )
     wrong_month = right.model_copy(update={"valid_from": "2025-07-01"})
     extra = right.model_copy(update={"object_entity": "Mysuru"})
-    perfect = score_claims(case, {first.text: labels.script[first.text], second.text: [right]})
+    perfect = score_claims(case, {first.text: labels.claims(first.text), second.text: [right]})
     assert perfect == {"labelled": 2, "predicted": 2, "matched": 2, "dated": 1, "dated_right": 1}
     noisy = score_claims(case, {second.text: [wrong_month, extra]})
     assert noisy == {"labelled": 2, "predicted": 2, "matched": 1, "dated": 1, "dated_right": 0}

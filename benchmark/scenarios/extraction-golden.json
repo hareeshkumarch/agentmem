@@ -1530,7 +1530,6 @@
    "lives_in": "one",
    "works_at": "one"
   },
-  "limitation": "Two different people both called Priya resolve to one entity, because nothing in a claim tells the resolver they differ.",
   "episodes": [
    {
     "at": "2025-01-01T09:00:00Z",
@@ -1556,7 +1555,8 @@
       "p": "lives_in",
       "e": "Pune",
       "et": "city",
-      "statement": "Priya from the analytics team lives in Pune."
+      "statement": "Priya from the analytics team lives in Pune.",
+      "s_new": true
      },
      {
       "s": "Priya",
@@ -1564,7 +1564,40 @@
       "p": "works_at",
       "e": "Express Analytics",
       "et": "company",
-      "statement": "Priya from the analytics team works at Express Analytics."
+      "statement": "Priya from the analytics team works at Express Analytics.",
+      "s_new": true
+     }
+    ]
+   },
+   {
+    "at": "2025-03-10T09:00:00Z",
+    "text": "My sister Priya moved to Bangalore last week.",
+    "claims": [
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Bangalore",
+      "et": "city",
+      "statement": "Priya (Hareesh's sister) lives in Bangalore.",
+      "from": "2025-03-03T00:00:00Z",
+      "prec": "day",
+      "s_holds": "Chennai"
+     }
+    ]
+   },
+   {
+    "at": "2025-04-02T09:00:00Z",
+    "text": "Priya from analytics has relocated to Mumbai.",
+    "claims": [
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Mumbai",
+      "et": "city",
+      "statement": "Priya from the analytics team lives in Mumbai.",
+      "s_holds": "Express Analytics"
      }
     ]
    }
@@ -1573,9 +1606,34 @@
    {
     "s": "Priya",
     "p": "lives_in",
+    "as_of": "2025-02-01",
     "values": [
      "Chennai",
      "Pune"
+    ]
+   },
+   {
+    "s": "Priya",
+    "p": "lives_in",
+    "as_of": "2025-03-20",
+    "values": [
+     "Bangalore",
+     "Pune"
+    ]
+   },
+   {
+    "s": "Priya",
+    "p": "lives_in",
+    "values": [
+     "Bangalore",
+     "Mumbai"
+    ]
+   },
+   {
+    "s": "Priya",
+    "p": "works_at",
+    "values": [
+     "Express Analytics"
     ]
    }
   ]

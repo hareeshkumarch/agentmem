@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -23,12 +23,13 @@ from agentmem_server.domain.errors import (
     ValidationFailedError,
 )
 from agentmem_server.domain.inputs import EpisodeInput
-from agentmem_server.domain.models import AppliedChange, PredicateView, ScopeRef, TimeFilter, WriteResult
+from agentmem_server.domain.models import AppliedChange, EntityRef, PredicateView, ScopeRef, TimeFilter, WriteResult
 from agentmem_server.domain.values import coerce_value, ensure_aware, normalize_text, value_key
 from agentmem_server.extraction.base import (
     ExtractedClaim,
     ExtractionRequest,
     Extractor,
+    KnownEntity,
     KnownPredicate,
     RelatedFact,
 )
@@ -40,7 +41,7 @@ from agentmem_server.services.policy import PolicyService
 from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
-from agentmem_server.store.entities import resolve_or_create_entity
+from agentmem_server.store.entities import create_distinct_entity, follow_merges, resolve_or_create_entity
 from agentmem_server.store.episodes import episode_hash, find_duplicate, store_episode
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_visible
@@ -54,6 +55,36 @@ class _Prepared:
     valid_from: datetime | None
     precision: TimePrecision
     allow_new_predicates: bool
+
+
+@dataclass
+class _Related:
+    facts: list[RelatedFact] = field(default_factory=list)
+    entities: list[KnownEntity] = field(default_factory=list)
+    refs: dict[str, UUID] = field(default_factory=dict)
+
+    def ref(self, entity: EntityRef) -> str:
+        for known in self.entities:
+            if self.refs[known.ref] == entity.id:
+                return known.ref
+        ref = f"E{len(self.entities) + 1}"
+        self.refs[ref] = entity.id
+        self.entities.append(KnownEntity(ref=ref, name=entity.name, type=entity.type))
+        return ref
+
+
+@dataclass(frozen=True)
+class _Mention:
+    name: str
+    type: str | None
+    ref: str | None
+    is_new: bool
+
+
+@dataclass
+class _Identities:
+    refs: dict[str, UUID]
+    fresh: dict[str, EntityRef] = field(default_factory=dict)
 
 
 def parse_valid_from(raw: str | None, precision: TimePrecision) -> tuple[datetime | None, TimePrecision, str | None]:
@@ -121,7 +152,9 @@ class IngestService:
                     allow=False,
                     ctx=ctx,
                 )
-            related = self._related(conn, visible, data.content, content_vector) if content_vector is not None else []
+            related = (
+                self._related(conn, visible, data.content, content_vector) if content_vector is not None else _Related()
+            )
             known = [
                 KnownPredicate(name=item.name, cardinality=item.cardinality, description=item.description)
                 for item in predicate_store.list_predicates(conn, project.id)
@@ -134,17 +167,18 @@ class IngestService:
                     kind=data.kind,
                     author=data.author,
                     occurred_at=occurred_at,
-                    related_facts=related,
+                    related_facts=related.facts,
+                    known_entities=related.entities,
                     known_predicates=known,
                 )
             )
         if checkpoint is not None:
             checkpoint()
-        return self._apply(project, scope, data, ctx, occurred_at, claims, extractor.version if extractor else "")
+        return self._apply(
+            project, scope, data, ctx, occurred_at, claims, extractor.version if extractor else "", related.refs
+        )
 
-    def _related(
-        self, conn: Connection, visible: Sequence[UUID], content: str, vector: Sequence[float]
-    ) -> list[RelatedFact]:
+    def _related(self, conn: Connection, visible: Sequence[UUID], content: str, vector: Sequence[float]) -> _Related:
         settings = self._rt.settings
         hits = search_facts(
             conn,
@@ -160,16 +194,21 @@ class IngestService:
             index=self._rt.vector_indexes.shape_for(self._rt.embedder.model_id),
             iterative_scan=self._rt.vector_indexes.iterative_scan,
         )
-        return [
-            RelatedFact(
-                subject=hit.fact.subject.name,
-                predicate=hit.fact.predicate,
-                value=hit.fact.object.display,
-                statement=hit.fact.statement,
-                valid_from=hit.fact.valid_from,
+        related = _Related()
+        for hit in hits:
+            obj = hit.fact.object.entity
+            related.facts.append(
+                RelatedFact(
+                    subject=hit.fact.subject.name,
+                    subject_ref=related.ref(hit.fact.subject),
+                    predicate=hit.fact.predicate,
+                    value=hit.fact.object.display,
+                    value_ref=related.ref(obj) if obj is not None else None,
+                    statement=hit.fact.statement,
+                    valid_from=hit.fact.valid_from,
+                )
             )
-            for hit in hits
-        ]
+        return related
 
     def _apply(
         self,
@@ -180,6 +219,7 @@ class IngestService:
         occurred_at: datetime,
         claims: Sequence[ExtractedClaim],
         extractor_version: str,
+        refs: dict[str, UUID],
     ) -> WriteResult:
         policies = PolicyService(self._rt)
         policy = policies.current(project)
@@ -216,6 +256,7 @@ class IngestService:
                 texts.append(item.claim.object_entity)
         vectors = self._rt.embed_many(texts)
         changes: list[AppliedChange] = []
+        identities = _Identities(refs)
         with self._rt.db.transaction(project.id) as conn:
             visible = resolve_visible(conn, project, scope, create=True)
             scope_id = visible[0]
@@ -270,6 +311,7 @@ class IngestService:
                             ctx,
                             vectors,
                             extractor_version,
+                            identities,
                         )
                 except (ValidationFailedError, ConflictError, ErasedContentError) as exc:
                     skipped.append(f"claim {index}: {exc}")
@@ -299,22 +341,20 @@ class IngestService:
         ctx: WriteContext,
         vectors: dict[str, Sequence[float]],
         extractor_version: str,
+        identities: _Identities,
     ) -> AppliedChange:
         claim = item.claim
         model = self._rt.embedder.model_id
         resolution = self._rt.settings.resolution
-        thresholds = self._rt.entity_thresholds
         predicate = self._predicate(conn, project, item, vectors, ctx)
-        subject = resolve_or_create_entity(
+        subject = self._entity(
             conn,
-            write_scope=scope_id,
-            visible=visible,
-            name=claim.subject,
-            entity_type=claim.subject_type,
-            model=model,
-            vector=vectors[claim.subject],
-            thresholds=thresholds,
-        ).entity
+            scope_id,
+            visible,
+            _Mention(claim.subject, claim.subject_type, claim.subject_ref, claim.subject_is_new),
+            vectors,
+            identities,
+        )
         obj: ResolvedObject | None = None
         replaces: ObjectKey | None = None
         if claim.value_type is ValueType.ENTITY:
@@ -322,16 +362,14 @@ class IngestService:
                 if claim.polarity is not Polarity.NEGATE:
                     raise ValidationFailedError("entity claim has no object_entity")
             else:
-                entity = resolve_or_create_entity(
+                entity = self._entity(
                     conn,
-                    write_scope=scope_id,
-                    visible=visible,
-                    name=claim.object_entity,
-                    entity_type=claim.object_entity_type,
-                    model=model,
-                    vector=vectors[claim.object_entity],
-                    thresholds=thresholds,
-                ).entity
+                    scope_id,
+                    visible,
+                    _Mention(claim.object_entity, claim.object_entity_type, claim.object_ref, claim.object_is_new),
+                    vectors,
+                    identities,
+                )
                 obj = ResolvedObject(ValueType.ENTITY, entity, None)
             if claim.replaces_value:
                 replaced = self._find_entity(conn, visible, claim.replaces_value)
@@ -383,6 +421,50 @@ class IngestService:
             ctx=ctx,
             model=model,
         )
+
+    def _entity(
+        self,
+        conn: Connection,
+        scope_id: UUID,
+        visible: Sequence[UUID],
+        mention: _Mention,
+        vectors: dict[str, Sequence[float]],
+        identities: _Identities,
+    ) -> EntityRef:
+        model = self._rt.embedder.model_id
+        known = identities.refs.get(mention.ref) if mention.ref is not None else None
+        if known is not None:
+            survivor = follow_merges(conn, known, visible)
+            if survivor is not None:
+                return survivor
+        if mention.ref is not None and known is None:
+            raise ValidationFailedError(f"entity reference {mention.ref} is not one of the known entities")
+        if mention.is_new:
+            key = normalize_text(mention.name)
+            existing = identities.fresh.get(key)
+            if existing is not None:
+                return existing
+            created = create_distinct_entity(
+                conn,
+                write_scope=scope_id,
+                visible=visible,
+                name=mention.name,
+                entity_type=mention.type,
+                model=model,
+                vector=vectors[mention.name],
+            )
+            identities.fresh[key] = created
+            return created
+        return resolve_or_create_entity(
+            conn,
+            write_scope=scope_id,
+            visible=visible,
+            name=mention.name,
+            entity_type=mention.type,
+            model=model,
+            vector=vectors[mention.name],
+            thresholds=self._rt.entity_thresholds,
+        ).entity
 
     def _find_entity(self, conn: Connection, visible: Sequence[UUID], name: str) -> UUID | None:
         row = conn.execute(

@@ -283,6 +283,40 @@ def resolve_or_create_entity(
     return EntityMatch(created, "created", 1.0, created=True)
 
 
+def follow_merges(conn: Connection, entity_id: UUID, visible: Sequence[UUID]) -> EntityRef | None:
+    row = conn.execute(
+        "WITH RECURSIVE chain AS ("
+        " SELECT id, name, type, scope_id, merged_into FROM entities WHERE id = %s"
+        " UNION"
+        " SELECT e.id, e.name, e.type, e.scope_id, e.merged_into FROM entities e"
+        " JOIN chain c ON e.id = c.merged_into"
+        ") SELECT id, name, type FROM chain WHERE merged_into IS NULL AND scope_id = ANY(%s)",
+        (entity_id, list(visible)),
+    ).fetchone()
+    return _ref(row) if row is not None else None
+
+
+def create_distinct_entity(
+    conn: Connection,
+    *,
+    write_scope: UUID,
+    visible: Sequence[UUID],
+    name: str,
+    entity_type: str | None,
+    model: str,
+    vector: Sequence[float],
+) -> EntityRef:
+    clean = " ".join(name.split())
+    alias_norm = normalize_text(clean)
+    if not alias_norm:
+        raise ValidationFailedError("entity names cannot be empty")
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (stable_lock_key("entity", str(write_scope), alias_norm),))
+    namesakes = _exact(conn, visible, alias_norm)
+    created = create_entity(conn, write_scope, clean, entity_type, model, vector)
+    record_candidates(conn, created.id, [(row["id"], "alias", 1.0) for row in namesakes])
+    return created
+
+
 def record_candidates(conn: Connection, entity_id: UUID, candidates: Sequence[tuple[UUID, str, float]]) -> None:
     for candidate_id, method, score in candidates:
         conn.execute(

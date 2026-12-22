@@ -14,7 +14,7 @@ from agentmem_server.domain.enums import Cardinality, EpisodeKind, ValueType
 from agentmem_server.domain.errors import ProviderError, ProviderNotConfiguredError
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.extraction.anthropic_provider import AnthropicExtractor
-from agentmem_server.extraction.base import ExtractionRequest, KnownPredicate, RelatedFact
+from agentmem_server.extraction.base import ExtractionRequest, KnownEntity, KnownPredicate, RelatedFact
 from agentmem_server.extraction.openai_compatible import OpenAICompatibleExtractor
 from agentmem_server.extraction.prompt import EXTRACTOR_RULES
 from pydantic import SecretStr
@@ -74,11 +74,17 @@ def request() -> ExtractionRequest:
         related_facts=[
             RelatedFact(
                 subject="Ana",
+                subject_ref="E1",
                 predicate="lives_in",
                 value="Porto",
+                value_ref="E2",
                 statement="Ana lives in Porto.",
                 valid_from=None,
             )
+        ],
+        known_entities=[
+            KnownEntity(ref="E1", name="Ana", type="person"),
+            KnownEntity(ref="E2", name="Porto", type="place"),
         ],
         known_predicates=[KnownPredicate(name="lives_in", cardinality=Cardinality.ONE, description="home city")],
     )
@@ -88,11 +94,15 @@ def claim(**overrides: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
         "subject": "Ana",
         "subject_type": "person",
+        "subject_ref": "E1",
+        "subject_is_new": False,
         "predicate": "lives_in",
         "predicate_description": "home city",
         "cardinality": "one",
         "object_entity": "Lisbon",
         "object_entity_type": "place",
+        "object_ref": None,
+        "object_is_new": False,
         "object_value": None,
         "value_type": "entity",
         "statement": "Ana lives in Lisbon.",

@@ -14,11 +14,15 @@ class ExtractedClaim(BaseModel):
 
     subject: str = Field(min_length=1)
     subject_type: str | None = None
+    subject_ref: str | None = None
+    subject_is_new: bool = False
     predicate: str = Field(min_length=1)
     predicate_description: str = ""
     cardinality: Cardinality
     object_entity: str | None = None
     object_entity_type: str | None = None
+    object_ref: str | None = None
+    object_is_new: bool = False
     object_value: str | None = None
     value_type: ValueType
     statement: str = Field(min_length=1)
@@ -31,10 +35,18 @@ class ExtractedClaim(BaseModel):
     evidence: str = ""
 
 
+class KnownEntity(BaseModel):
+    ref: str
+    name: str
+    type: str | None
+
+
 class RelatedFact(BaseModel):
     subject: str
+    subject_ref: str
     predicate: str
     value: str
+    value_ref: str | None
     statement: str
     valid_from: datetime | None
 
@@ -51,6 +63,7 @@ class ExtractionRequest(BaseModel):
     author: str | None
     occurred_at: datetime
     related_facts: Sequence[RelatedFact]
+    known_entities: Sequence[KnownEntity]
     known_predicates: Sequence[KnownPredicate]
 
 

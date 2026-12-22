@@ -26,7 +26,7 @@ from agentmem_server.domain.inputs import EpisodeInput, PredicateInput
 from agentmem_server.domain.models import Model, ScopeRef, TimeFilter
 from agentmem_server.domain.values import fold
 from agentmem_server.embeddings.factory import build_embedder
-from agentmem_server.extraction.base import ExtractedClaim, ExtractionRequest, Extractor
+from agentmem_server.extraction.base import ExtractedClaim, ExtractionRequest, Extractor, RelatedFact
 from agentmem_server.extraction.factory import build_extractor
 from agentmem_server.retrieval.tokens import build_counter
 from agentmem_server.services.ingest import IngestService
@@ -57,15 +57,23 @@ class LabelledClaim(Model):
     conf: float = 0.95
     prec: TimePrecision = TimePrecision.UNKNOWN
     start: str | None = None
+    s_new: bool = False
+    s_holds: str | None = None
+    e_new: bool = False
+    e_holds: str | None = None
 
-    def to_claim(self, cardinality: Cardinality, text: str) -> ExtractedClaim:
+    def to_claim(self, cardinality: Cardinality, text: str, related: Sequence[RelatedFact]) -> ExtractedClaim:
         return ExtractedClaim(
             subject=self.s,
             subject_type=self.st,
+            subject_ref=_known_ref(related, self.s, self.s_holds),
+            subject_is_new=self.s_new,
             predicate=self.p,
             cardinality=cardinality,
             object_entity=self.e,
             object_entity_type=self.et,
+            object_ref=_known_ref(related, self.e, self.e_holds),
+            object_is_new=self.e_new,
             object_value=self.v,
             value_type=ValueType.ENTITY if self.e is not None else self.vt,
             statement=self.statement,
@@ -77,6 +85,15 @@ class LabelledClaim(Model):
             confidence=self.conf,
             evidence=text,
         )
+
+
+def _known_ref(related: Sequence[RelatedFact], name: str | None, holds: str | None) -> str | None:
+    if name is None or holds is None:
+        return None
+    for fact in related:
+        if fold(fact.subject) == fold(name) and fold(fact.value) == fold(holds):
+            return fact.subject_ref
+    return None
 
 
 class LabelledEpisode(Model):
@@ -119,7 +136,7 @@ def _rename_start(item: dict[str, Any]) -> dict[str, Any]:
 
 class LabelledExtractor:
     def __init__(self) -> None:
-        self.script: dict[str, list[ExtractedClaim]] = {}
+        self.script: dict[str, list[tuple[LabelledClaim, Cardinality]]] = {}
 
     @property
     def version(self) -> str:
@@ -127,12 +144,14 @@ class LabelledExtractor:
 
     def load(self, case: Case) -> None:
         self.script = {
-            episode.text: [claim.to_claim(case.predicates[claim.p], episode.text) for claim in episode.claims]
-            for episode in case.episodes
+            episode.text: [(claim, case.predicates[claim.p]) for claim in episode.claims] for episode in case.episodes
         }
 
+    def claims(self, text: str, related: Sequence[RelatedFact] = ()) -> list[ExtractedClaim]:
+        return [label.to_claim(cardinality, text, related) for label, cardinality in self.script.get(text, [])]
+
     def extract(self, request: ExtractionRequest) -> list[ExtractedClaim]:
-        return self.script.get(request.content, [])
+        return self.claims(request.content, request.related_facts)
 
 
 class RecordingExtractor:

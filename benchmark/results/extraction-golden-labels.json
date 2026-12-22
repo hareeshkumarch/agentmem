@@ -1,0 +1,103 @@
+{
+  "cases": 45,
+  "episodes": 122,
+  "labelled_claims": 136,
+  "extractor": "golden-labels/1",
+  "state_accuracy": 0.9896,
+  "by_category": {
+    "conversation": {
+      "cases": 4,
+      "expectations": 20,
+      "expectations_met": 20
+    },
+    "correction": {
+      "cases": 4,
+      "expectations": 4,
+      "expectations_met": 4
+    },
+    "job": {
+      "cases": 2,
+      "expectations": 5,
+      "expectations_met": 5
+    },
+    "many_valued": {
+      "cases": 4,
+      "expectations": 5,
+      "expectations_met": 5
+    },
+    "move": {
+      "cases": 3,
+      "expectations": 6,
+      "expectations_met": 6
+    },
+    "names": {
+      "cases": 3,
+      "expectations": 3,
+      "expectations_met": 2
+    },
+    "negation": {
+      "cases": 6,
+      "expectations": 12,
+      "expectations_met": 12
+    },
+    "noise": {
+      "cases": 2,
+      "expectations": 2,
+      "expectations_met": 2
+    },
+    "out_of_order": {
+      "cases": 2,
+      "expectations": 5,
+      "expectations_met": 5
+    },
+    "relative_date": {
+      "cases": 6,
+      "expectations": 13,
+      "expectations_met": 13
+    },
+    "third_party": {
+      "cases": 4,
+      "expectations": 15,
+      "expectations_met": 15
+    },
+    "trust": {
+      "cases": 4,
+      "expectations": 4,
+      "expectations_met": 4
+    },
+    "values": {
+      "cases": 1,
+      "expectations": 2,
+      "expectations_met": 2
+    }
+  },
+  "failures": {
+    "two-people-one-name": [
+      {
+        "subject": "Priya",
+        "predicate": "lives_in",
+        "as_of": null,
+        "wanted": [
+          "Chennai",
+          "Pune"
+        ],
+        "held": [
+          "Pune"
+        ]
+      }
+    ]
+  },
+  "known_limitations": {
+    "two-people-one-name": "Two different people both called Priya resolve to one entity, because nothing in a claim tells the resolver they differ."
+  },
+  "recorded_at": "2026-12-22T07:56:55.747673+00:00",
+  "environment": {
+    "cpu_count": 4,
+    "memory_gib": 15.7,
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "pgvector": "0.8.1",
+    "postgres_on_same_host": true
+  }
+}

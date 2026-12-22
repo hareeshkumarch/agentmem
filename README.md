@@ -171,7 +171,8 @@ Tests create a throwaway database per run, so they need a Postgres role that can
 ## Honest limits
 
 - Erase covers the live database. Backups, replicas, provider logs and copies the calling app made are outside it; every erase report says so.
-- Sizing target is one Postgres with about 100,000 facts per project. On a 4-CPU machine at 100k facts, with row-level security on, writes take about 28 ms at the median and 52 ms at p95 with 4 writers, and searches about 21 to 27 ms at the median and 28 to 38 ms at p95 on pgvector 0.8.1 (see benchmark/README.md). Writes run synchronously inside the request.
+- Sizing target is one Postgres with about 100,000 facts per project. Fresh runs on Dec 22 on a 4-CPU machine with the stand-in hashing embedder: at 100k facts, writes about 33 ms at the median and 64 ms at p95 with 4 writers, and searches about 39 / 49 ms; at 300k facts, writes 29 / 72 ms and searches 62 / 76 ms. Search grows with the data (see benchmark/README.md). Writes run synchronously inside the request.
+- Extraction has only been tested with hand-written labels (benchmark/README.md, extraction golden set); no real model run has been scored yet. Two different people with the same name become one entity, and a fact stated without a start date counts as true before it was first mentioned.
 - Two writers that introduce near-identical new names at the same moment (say "Jon Smith" and "John Smith") can each create an entity, because each name takes its own lock. Later writes see both and flag them for review.
 - The change feed waits for the oldest running transaction in the whole Postgres cluster, so a long transaction anywhere on the server delays it.
 - Only successful responses are stored for idempotency, so a retry after an error runs again. Concurrent retries of an extracting ingest each call the model once before one of them wins; erase stores its response with the verification step, after the deletion has committed.

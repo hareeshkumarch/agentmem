@@ -1,0 +1,3040 @@
+[
+ {
+  "id": "move-explicit-dates",
+  "category": "move",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-10T09:00:00Z",
+    "text": "I live in Pune right now, close to the office.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Pune",
+      "et": "city",
+      "statement": "Hareesh lives in Pune."
+     }
+    ]
+   },
+   {
+    "at": "2025-06-03T18:30:00Z",
+    "text": "Big news, I moved to Hyderabad on 1 June.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Hyderabad",
+      "et": "city",
+      "from": "2025-06-01",
+      "prec": "day",
+      "statement": "Hareesh lives in Hyderabad."
+     }
+    ]
+   },
+   {
+    "at": "2025-06-04T08:00:00Z",
+    "text": "Can you suggest a good breakfast place?",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "Hyderabad"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "as_of": "2025-03-01",
+    "values": [
+     "Pune"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "move-relative-last-month",
+  "category": "relative_date",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-02-01T10:00:00Z",
+    "text": "I'm based in Chennai.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Chennai",
+      "et": "city",
+      "statement": "Hareesh lives in Chennai."
+     }
+    ]
+   },
+   {
+    "at": "2025-09-12T10:00:00Z",
+    "text": "I moved to Bengaluru last month for the new role.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Bengaluru",
+      "et": "city",
+      "from": "2025-08-01",
+      "prec": "month",
+      "statement": "Hareesh lives in Bengaluru."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "Bengaluru"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "as_of": "2025-07-15",
+    "values": [
+     "Chennai"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "as_of": "2025-08-20",
+    "values": [
+     "Bengaluru"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "move-back-home",
+  "category": "move",
+  "author": "Meera",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2024-03-01T09:00:00Z",
+    "text": "I grew up in Kochi and still live there.",
+    "claims": [
+     {
+      "s": "Meera",
+      "p": "lives_in",
+      "e": "Kochi",
+      "et": "city",
+      "statement": "Meera lives in Kochi."
+     }
+    ]
+   },
+   {
+    "at": "2024-09-01T09:00:00Z",
+    "text": "Moved to Mumbai this week for my masters.",
+    "claims": [
+     {
+      "s": "Meera",
+      "p": "lives_in",
+      "e": "Mumbai",
+      "et": "city",
+      "from": "2024-09-01",
+      "prec": "day",
+      "statement": "Meera lives in Mumbai."
+     }
+    ]
+   },
+   {
+    "at": "2025-07-10T09:00:00Z",
+    "text": "Course is done, I moved back to Kochi on the 5th.",
+    "claims": [
+     {
+      "s": "Meera",
+      "p": "lives_in",
+      "e": "Kochi",
+      "et": "city",
+      "from": "2025-07-05",
+      "prec": "day",
+      "statement": "Meera lives in Kochi."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Meera",
+    "p": "lives_in",
+    "values": [
+     "Kochi"
+    ]
+   },
+   {
+    "s": "Meera",
+    "p": "lives_in",
+    "as_of": "2025-01-01",
+    "values": [
+     "Mumbai"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "move-late-news-older-home",
+  "category": "out_of_order",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-05-01T09:00:00Z",
+    "text": "I live in Hyderabad.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Hyderabad",
+      "et": "city",
+      "from": "2025-01-01",
+      "prec": "month",
+      "statement": "Hareesh lives in Hyderabad."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-02T09:00:00Z",
+    "text": "Before Hyderabad I lived in Delhi, from 2020 until the end of 2024.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Delhi",
+      "et": "city",
+      "from": "2020-01-01",
+      "prec": "year",
+      "statement": "Hareesh lived in Delhi."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "Hyderabad"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "as_of": "2022-06-01",
+    "values": [
+     "Delhi"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sister-moves",
+  "category": "third_party",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one",
+   "sister_of": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-02-02T09:00:00Z",
+    "text": "My sister Priya lives in Chennai with her family.",
+    "claims": [
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "sister_of",
+      "e": "Hareesh",
+      "et": "person",
+      "statement": "Priya is Hareesh's sister."
+     },
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Chennai",
+      "et": "city",
+      "statement": "Priya lives in Chennai."
+     }
+    ]
+   },
+   {
+    "at": "2025-10-02T09:00:00Z",
+    "text": "Priya just moved to Singapore, her husband got transferred.",
+    "claims": [
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Singapore",
+      "et": "city",
+      "from": "2025-10-01",
+      "prec": "month",
+      "statement": "Priya lives in Singapore."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Priya",
+    "p": "lives_in",
+    "values": [
+     "Singapore"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": []
+   },
+   {
+    "s": "Priya",
+    "p": "sister_of",
+    "values": [
+     "Hareesh"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "job-change",
+  "category": "job",
+  "author": "Hareesh",
+  "predicates": {
+   "works_at": "one",
+   "job_title": "one"
+  },
+  "episodes": [
+   {
+    "at": "2024-12-05T09:00:00Z",
+    "text": "I started as a data science intern at Express Analytics this week.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_at",
+      "e": "Express Analytics",
+      "et": "company",
+      "from": "2024-12-01",
+      "prec": "month",
+      "statement": "Hareesh works at Express Analytics."
+     },
+     {
+      "s": "Hareesh",
+      "p": "job_title",
+      "v": "data science intern",
+      "from": "2024-12-01",
+      "prec": "month",
+      "statement": "Hareesh is a data science intern."
+     }
+    ]
+   },
+   {
+    "at": "2026-01-08T09:00:00Z",
+    "text": "They converted me to full-time, I'm a Data Scientist now.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "job_title",
+      "v": "Data Scientist",
+      "from": "2026-01-01",
+      "prec": "month",
+      "statement": "Hareesh is a Data Scientist."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "works_at",
+    "values": [
+     "Express Analytics"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "job_title",
+    "values": [
+     "Data Scientist"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "job_title",
+    "as_of": "2025-06-01",
+    "values": [
+     "data science intern"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "job-left",
+  "category": "negation",
+  "author": "Arjun",
+  "predicates": {
+   "works_at": "one"
+  },
+  "episodes": [
+   {
+    "at": "2024-04-01T09:00:00Z",
+    "text": "I work at Infosys in the cloud team.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Infosys",
+      "et": "company",
+      "statement": "Arjun works at Infosys."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-20T09:00:00Z",
+    "text": "Last Friday was my final day at Infosys. Taking a break before the next thing.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Infosys",
+      "et": "company",
+      "neg": true,
+      "from": "2025-03-14",
+      "prec": "day",
+      "statement": "Arjun no longer works at Infosys."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Arjun",
+    "p": "works_at",
+    "values": []
+   },
+   {
+    "s": "Arjun",
+    "p": "works_at",
+    "as_of": "2025-01-01",
+    "values": [
+     "Infosys"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "job-new-after-gap",
+  "category": "job",
+  "author": "Arjun",
+  "predicates": {
+   "works_at": "one"
+  },
+  "episodes": [
+   {
+    "at": "2024-04-01T09:00:00Z",
+    "text": "I'm at Wipro these days.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Wipro",
+      "et": "company",
+      "statement": "Arjun works at Wipro."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-02T09:00:00Z",
+    "text": "I joined Zoho on 1 May after leaving Wipro.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Zoho",
+      "et": "company",
+      "from": "2025-05-01",
+      "prec": "day",
+      "statement": "Arjun works at Zoho."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Arjun",
+    "p": "works_at",
+    "values": [
+     "Zoho"
+    ]
+   },
+   {
+    "s": "Arjun",
+    "p": "works_at",
+    "as_of": "2024-12-01",
+    "values": [
+     "Wipro"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "correction-wrong-city",
+  "category": "correction",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-03-01T09:00:00Z",
+    "text": "I live in Secunderabad.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Secunderabad",
+      "et": "city",
+      "statement": "Hareesh lives in Secunderabad."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-01T09:05:00Z",
+    "text": "Sorry, typo. I live in Hyderabad, not Secunderabad.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Hyderabad",
+      "et": "city",
+      "replaces": "Secunderabad",
+      "statement": "Hareesh lives in Hyderabad."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "Hyderabad"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "correction-birthday",
+  "category": "correction",
+  "author": "Hareesh",
+  "predicates": {
+   "birthday": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-04-01T09:00:00Z",
+    "text": "My birthday is on 12 August.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "birthday",
+      "v": "12 August",
+      "statement": "Hareesh's birthday is on 12 August."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-02T09:00:00Z",
+    "text": "Correction: my birthday is 21 August, I mixed up the digits.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "birthday",
+      "v": "21 August",
+      "replaces": "12 August",
+      "statement": "Hareesh's birthday is on 21 August."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "birthday",
+    "values": [
+     "21 August"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "correction-manager-name",
+  "category": "correction",
+  "author": "Lena",
+  "predicates": {
+   "reports_to": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-02-10T09:00:00Z",
+    "text": "My manager is Ravi.",
+    "claims": [
+     {
+      "s": "Lena",
+      "p": "reports_to",
+      "e": "Ravi",
+      "et": "person",
+      "statement": "Lena reports to Ravi."
+     }
+    ]
+   },
+   {
+    "at": "2025-02-10T09:10:00Z",
+    "text": "Wait, I report to Rahul now, Ravi moved teams in January.",
+    "claims": [
+     {
+      "s": "Lena",
+      "p": "reports_to",
+      "e": "Rahul",
+      "et": "person",
+      "from": "2025-01-01",
+      "prec": "month",
+      "statement": "Lena reports to Rahul."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Lena",
+    "p": "reports_to",
+    "values": [
+     "Rahul"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "negate-pet",
+  "category": "negation",
+  "author": "Hareesh",
+  "predicates": {
+   "has_pet": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-05T09:00:00Z",
+    "text": "I have a cat called Miso and a dog called Bruno.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "has_pet",
+      "e": "Miso",
+      "et": "cat",
+      "statement": "Hareesh has a cat called Miso."
+     },
+     {
+      "s": "Hareesh",
+      "p": "has_pet",
+      "e": "Bruno",
+      "et": "dog",
+      "statement": "Hareesh has a dog called Bruno."
+     }
+    ]
+   },
+   {
+    "at": "2025-11-20T09:00:00Z",
+    "text": "Sad week, Bruno passed away on Sunday.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "has_pet",
+      "e": "Bruno",
+      "et": "dog",
+      "neg": true,
+      "from": "2025-11-16",
+      "prec": "day",
+      "statement": "Hareesh no longer has his dog Bruno."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "has_pet",
+    "values": [
+     "Miso"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "has_pet",
+    "as_of": "2025-06-01",
+    "values": [
+     "Bruno",
+     "Miso"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "negate-hobby",
+  "category": "negation",
+  "author": "Sana",
+  "predicates": {
+   "plays": "many"
+  },
+  "episodes": [
+   {
+    "at": "2024-06-01T09:00:00Z",
+    "text": "I play badminton and chess on weekends.",
+    "claims": [
+     {
+      "s": "Sana",
+      "p": "plays",
+      "e": "badminton",
+      "et": "sport",
+      "statement": "Sana plays badminton."
+     },
+     {
+      "s": "Sana",
+      "p": "plays",
+      "e": "chess",
+      "et": "game",
+      "statement": "Sana plays chess."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-10T09:00:00Z",
+    "text": "I stopped playing badminton after the knee injury.",
+    "claims": [
+     {
+      "s": "Sana",
+      "p": "plays",
+      "e": "badminton",
+      "et": "sport",
+      "neg": true,
+      "statement": "Sana no longer plays badminton."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-11T09:00:00Z",
+    "text": "What's a good knee exercise?",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Sana",
+    "p": "plays",
+    "values": [
+     "chess"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "negate-unknown-value",
+  "category": "negation",
+  "author": "Sana",
+  "predicates": {
+   "drives": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-10T09:00:00Z",
+    "text": "I don't own a car any more, I sold the Swift.",
+    "claims": [
+     {
+      "s": "Sana",
+      "p": "drives",
+      "e": "Swift",
+      "et": "car",
+      "neg": true,
+      "statement": "Sana no longer drives a Swift."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Sana",
+    "p": "drives",
+    "values": []
+   }
+  ]
+ },
+ {
+  "id": "relative-yesterday",
+  "category": "relative_date",
+  "author": "Hareesh",
+  "predicates": {
+   "owns": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-08-15T20:00:00Z",
+    "text": "Bought a Kindle yesterday, finally.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "owns",
+      "e": "Kindle",
+      "et": "device",
+      "from": "2025-08-14",
+      "prec": "day",
+      "statement": "Hareesh owns a Kindle."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "owns",
+    "values": [
+     "Kindle"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "owns",
+    "as_of": "2025-08-13",
+    "values": []
+   }
+  ]
+ },
+ {
+  "id": "relative-two-weeks",
+  "category": "relative_date",
+  "author": "Kavya",
+  "predicates": {
+   "studies": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-10-20T09:00:00Z",
+    "text": "I started an MBA prep course two weeks ago.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "studies",
+      "e": "MBA prep course",
+      "et": "course",
+      "from": "2025-10-06",
+      "prec": "day",
+      "statement": "Kavya studies an MBA prep course."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Kavya",
+    "p": "studies",
+    "values": [
+     "MBA prep course"
+    ]
+   },
+   {
+    "s": "Kavya",
+    "p": "studies",
+    "as_of": "2025-10-01",
+    "values": []
+   }
+  ]
+ },
+ {
+  "id": "relative-last-year",
+  "category": "relative_date",
+  "author": "Kavya",
+  "predicates": {
+   "graduated_from": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-03-03T09:00:00Z",
+    "text": "I graduated from Anna University last year.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "graduated_from",
+      "e": "Anna University",
+      "et": "university",
+      "from": "2024-01-01",
+      "prec": "year",
+      "statement": "Kavya graduated from Anna University."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Kavya",
+    "p": "graduated_from",
+    "values": [
+     "Anna University"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "relative-next-month-not-yet",
+  "category": "relative_date",
+  "author": "Kavya",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-03-03T09:00:00Z",
+    "text": "I live in Madurai.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "lives_in",
+      "e": "Madurai",
+      "et": "city",
+      "statement": "Kavya lives in Madurai."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-04T09:00:00Z",
+    "text": "From next month I'll be living in Coimbatore.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "lives_in",
+      "e": "Coimbatore",
+      "et": "city",
+      "from": "2025-04-01",
+      "prec": "month",
+      "statement": "Kavya lives in Coimbatore."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Kavya",
+    "p": "lives_in",
+    "as_of": "2025-03-20",
+    "values": [
+     "Madurai"
+    ]
+   },
+   {
+    "s": "Kavya",
+    "p": "lives_in",
+    "values": [
+     "Coimbatore"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "many-languages",
+  "category": "many_valued",
+  "author": "Hareesh",
+  "predicates": {
+   "speaks": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I speak Telugu and English.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "Telugu",
+      "et": "language",
+      "statement": "Hareesh speaks Telugu."
+     },
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "English",
+      "et": "language",
+      "statement": "Hareesh speaks English."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-01T09:00:00Z",
+    "text": "I've picked up enough Hindi to get by.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "Hindi",
+      "et": "language",
+      "statement": "Hareesh speaks Hindi."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-02T09:00:00Z",
+    "text": "Still speak Telugu at home of course.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "Telugu",
+      "et": "language",
+      "statement": "Hareesh speaks Telugu."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "speaks",
+    "values": [
+     "English",
+     "Hindi",
+     "Telugu"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "many-likes-with-noise",
+  "category": "many_valued",
+  "author": "Nila",
+  "predicates": {
+   "likes": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-02-01T09:00:00Z",
+    "text": "Hi! How are you today?",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:01:00Z",
+    "text": "I love filter coffee and long walks.",
+    "claims": [
+     {
+      "s": "Nila",
+      "p": "likes",
+      "e": "filter coffee",
+      "et": "drink",
+      "statement": "Nila likes filter coffee."
+     },
+     {
+      "s": "Nila",
+      "p": "likes",
+      "e": "long walks",
+      "et": "activity",
+      "statement": "Nila likes long walks."
+     }
+    ]
+   },
+   {
+    "at": "2025-02-01T09:02:00Z",
+    "text": "Can you set a reminder for 5pm?",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:03:00Z",
+    "text": "Thanks, that's all for now.",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Nila",
+    "p": "likes",
+    "values": [
+     "filter coffee",
+     "long walks"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "colleague-and-manager",
+  "category": "third_party",
+  "author": "Hareesh",
+  "predicates": {
+   "works_with": "many",
+   "reports_to": "one",
+   "works_at": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-03-01T09:00:00Z",
+    "text": "I work with Asha and Vikram on the forecasting project. Asha reports to Ravi.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_with",
+      "e": "Asha",
+      "et": "person",
+      "statement": "Hareesh works with Asha."
+     },
+     {
+      "s": "Hareesh",
+      "p": "works_with",
+      "e": "Vikram",
+      "et": "person",
+      "statement": "Hareesh works with Vikram."
+     },
+     {
+      "s": "Asha",
+      "st": "person",
+      "p": "reports_to",
+      "e": "Ravi",
+      "et": "person",
+      "statement": "Asha reports to Ravi."
+     }
+    ]
+   },
+   {
+    "at": "2025-07-01T09:00:00Z",
+    "text": "Vikram left for Google last week.",
+    "claims": [
+     {
+      "s": "Vikram",
+      "st": "person",
+      "p": "works_at",
+      "e": "Google",
+      "et": "company",
+      "from": "2025-06-23",
+      "prec": "day",
+      "statement": "Vikram works at Google."
+     },
+     {
+      "s": "Hareesh",
+      "p": "works_with",
+      "e": "Vikram",
+      "et": "person",
+      "neg": true,
+      "from": "2025-06-23",
+      "prec": "day",
+      "statement": "Hareesh no longer works with Vikram."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "works_with",
+    "values": [
+     "Asha"
+    ]
+   },
+   {
+    "s": "Vikram",
+    "p": "works_at",
+    "values": [
+     "Google"
+    ]
+   },
+   {
+    "s": "Asha",
+    "p": "reports_to",
+    "values": [
+     "Ravi"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "agent-guess-vs-user",
+  "category": "trust",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-04-01T09:00:00Z",
+    "text": "I live in Hyderabad.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Hyderabad",
+      "et": "city",
+      "from": "2025-04-01",
+      "prec": "day",
+      "statement": "Hareesh lives in Hyderabad."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-02T09:00:00Z",
+    "kind": "agent_message",
+    "author": "assistant",
+    "text": "Since you are in Pune, here are some weekend trips.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Pune",
+      "et": "city",
+      "from": "2025-04-01",
+      "prec": "day",
+      "origin": "inferred",
+      "conf": 0.6,
+      "statement": "Hareesh lives in Pune."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "Hyderabad"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "document-vs-user",
+  "category": "trust",
+  "author": "Hareesh",
+  "predicates": {
+   "phone_model": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-04-01T09:00:00Z",
+    "text": "My phone is a Pixel 8.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "phone_model",
+      "v": "Pixel 8",
+      "from": "2025-04-01",
+      "prec": "day",
+      "statement": "Hareesh's phone is a Pixel 8."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-03T09:00:00Z",
+    "kind": "tool_result",
+    "author": "crm",
+    "text": "Customer device on file: iPhone 13",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "phone_model",
+      "v": "iPhone 13",
+      "from": "2025-04-01",
+      "prec": "day",
+      "statement": "Hareesh's phone is an iPhone 13."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "phone_model",
+    "values": [
+     "Pixel 8"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "user-update-beats-old-user",
+  "category": "move",
+  "author": "Ravi",
+  "predicates": {
+   "favourite_team": "one"
+  },
+  "episodes": [
+   {
+    "at": "2024-04-01T09:00:00Z",
+    "text": "I support Chennai Super Kings.",
+    "claims": [
+     {
+      "s": "Ravi",
+      "p": "favourite_team",
+      "e": "Chennai Super Kings",
+      "et": "team",
+      "statement": "Ravi supports Chennai Super Kings."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-01T09:00:00Z",
+    "text": "Switched sides this season, I'm backing Sunrisers Hyderabad now.",
+    "claims": [
+     {
+      "s": "Ravi",
+      "p": "favourite_team",
+      "e": "Sunrisers Hyderabad",
+      "et": "team",
+      "from": "2025-04-01",
+      "prec": "month",
+      "statement": "Ravi supports Sunrisers Hyderabad."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Ravi",
+    "p": "favourite_team",
+    "values": [
+     "Sunrisers Hyderabad"
+    ]
+   },
+   {
+    "s": "Ravi",
+    "p": "favourite_team",
+    "as_of": "2024-12-01",
+    "values": [
+     "Chennai Super Kings"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "restated-fact-no-duplicate",
+  "category": "many_valued",
+  "author": "Hareesh",
+  "predicates": {
+   "works_at": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I work at Express Analytics.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_at",
+      "e": "Express Analytics",
+      "et": "company",
+      "statement": "Hareesh works at Express Analytics."
+     }
+    ]
+   },
+   {
+    "at": "2025-02-01T09:00:00Z",
+    "text": "Like I said, Express Analytics is where I work.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_at",
+      "e": "Express Analytics",
+      "et": "company",
+      "statement": "Hareesh works at Express Analytics."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-01T09:00:00Z",
+    "text": "Still at express analytics, busy quarter.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_at",
+      "e": "express analytics",
+      "et": "company",
+      "statement": "Hareesh works at Express Analytics."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "works_at",
+    "values": [
+     "Express Analytics"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "numbers-and-dates-as-values",
+  "category": "values",
+  "author": "Hareesh",
+  "predicates": {
+   "height_cm": "one",
+   "exam_date": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I'm 172 cm tall and my CAT exam is on 30 November 2027.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "height_cm",
+      "v": "172",
+      "vt": "number",
+      "statement": "Hareesh is 172 cm tall."
+     },
+     {
+      "s": "Hareesh",
+      "p": "exam_date",
+      "v": "2027-11-30",
+      "vt": "date",
+      "statement": "Hareesh's CAT exam is on 30 November 2027."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "height_cm",
+    "values": [
+     "172"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "exam_date",
+    "values": [
+     "2027-11-30"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "accented-names",
+  "category": "names",
+  "author": "Hareesh",
+  "predicates": {
+   "works_with": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I work with José on the pricing model.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_with",
+      "e": "José",
+      "et": "person",
+      "statement": "Hareesh works with José."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-02T09:00:00Z",
+    "text": "José and I shipped the pricing model today.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_with",
+      "e": "José",
+      "et": "person",
+      "statement": "Hareesh works with José."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "works_with",
+    "values": [
+     "José"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "name-case-and-spacing",
+  "category": "names",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I live in new delhi.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "new delhi",
+      "et": "city",
+      "statement": "Hareesh lives in New Delhi."
+     }
+    ]
+   },
+   {
+    "at": "2025-02-01T09:00:00Z",
+    "text": "Still in New  Delhi, the winter is rough.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "New  Delhi",
+      "et": "city",
+      "statement": "Hareesh lives in New Delhi."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "new delhi"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "two-people-one-name",
+  "category": "names",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one",
+   "works_at": "one"
+  },
+  "limitation": "Two different people both called Priya resolve to one entity, because nothing in a claim tells the resolver they differ.",
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "My sister Priya lives in Chennai.",
+    "claims": [
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Chennai",
+      "et": "city",
+      "statement": "Priya (Hareesh's sister) lives in Chennai."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-05T09:00:00Z",
+    "text": "Priya from the analytics team lives in Pune and works at Express Analytics.",
+    "claims": [
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Pune",
+      "et": "city",
+      "statement": "Priya from the analytics team lives in Pune."
+     },
+     {
+      "s": "Priya",
+      "st": "person",
+      "p": "works_at",
+      "e": "Express Analytics",
+      "et": "company",
+      "statement": "Priya from the analytics team works at Express Analytics."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Priya",
+    "p": "lives_in",
+    "values": [
+     "Chennai",
+     "Pune"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "retracted-statement",
+  "category": "correction",
+  "author": "Hareesh",
+  "predicates": {
+   "allergic_to": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I'm allergic to peanuts and shellfish.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "allergic_to",
+      "e": "peanuts",
+      "et": "food",
+      "statement": "Hareesh is allergic to peanuts."
+     },
+     {
+      "s": "Hareesh",
+      "p": "allergic_to",
+      "e": "shellfish",
+      "et": "food",
+      "statement": "Hareesh is allergic to shellfish."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-01T09:02:00Z",
+    "text": "Scratch the shellfish part, that was my brother. Only peanuts for me.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "allergic_to",
+      "e": "shellfish",
+      "et": "food",
+      "neg": true,
+      "replaces": "shellfish",
+      "statement": "Hareesh is not allergic to shellfish."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "allergic_to",
+    "values": [
+     "peanuts"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-onboarding-chat",
+  "category": "conversation",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one",
+   "works_at": "one",
+   "job_title": "one",
+   "speaks": "many",
+   "likes": "many",
+   "preparing_for": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-02T09:00:00Z",
+    "text": "Hey, I'm Hareesh. Nice to meet you.",
+    "claims": []
+   },
+   {
+    "at": "2025-01-02T09:01:00Z",
+    "text": "I'm a data scientist at Express Analytics, working remotely from Hyderabad.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "job_title",
+      "v": "data scientist",
+      "statement": "Hareesh is a data scientist."
+     },
+     {
+      "s": "Hareesh",
+      "p": "works_at",
+      "e": "Express Analytics",
+      "et": "company",
+      "statement": "Hareesh works at Express Analytics."
+     },
+     {
+      "s": "Hareesh",
+      "p": "lives_in",
+      "e": "Hyderabad",
+      "et": "city",
+      "statement": "Hareesh lives in Hyderabad."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-02T09:02:00Z",
+    "text": "Outside work I'm preparing for the CAT exam.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "preparing_for",
+      "e": "CAT exam",
+      "et": "exam",
+      "statement": "Hareesh is preparing for the CAT exam."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-02T09:03:00Z",
+    "text": "What's the best way to plan my week?",
+    "claims": []
+   },
+   {
+    "at": "2025-01-02T09:04:00Z",
+    "text": "I like mornings for deep work and evenings for reading.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "likes",
+      "e": "deep work in the morning",
+      "et": "habit",
+      "statement": "Hareesh likes doing deep work in the morning."
+     },
+     {
+      "s": "Hareesh",
+      "p": "likes",
+      "e": "reading in the evening",
+      "et": "habit",
+      "statement": "Hareesh likes reading in the evening."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-02T09:05:00Z",
+    "text": "I speak Telugu, Hindi and English, if that matters for the study material.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "Telugu",
+      "et": "language",
+      "statement": "Hareesh speaks Telugu."
+     },
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "Hindi",
+      "et": "language",
+      "statement": "Hareesh speaks Hindi."
+     },
+     {
+      "s": "Hareesh",
+      "p": "speaks",
+      "e": "English",
+      "et": "language",
+      "statement": "Hareesh speaks English."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": [
+     "Hyderabad"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "works_at",
+    "values": [
+     "Express Analytics"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "job_title",
+    "values": [
+     "data scientist"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "preparing_for",
+    "values": [
+     "CAT exam"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "speaks",
+    "values": [
+     "English",
+     "Hindi",
+     "Telugu"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "likes",
+    "values": [
+     "deep work in the morning",
+     "reading in the evening"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-relocation-saga",
+  "category": "conversation",
+  "author": "Divya",
+  "predicates": {
+   "lives_in": "one",
+   "works_at": "one",
+   "has_pet": "many"
+  },
+  "episodes": [
+   {
+    "at": "2024-02-01T09:00:00Z",
+    "text": "I'm Divya, I live in Kolkata and work at TCS.",
+    "claims": [
+     {
+      "s": "Divya",
+      "p": "lives_in",
+      "e": "Kolkata",
+      "et": "city",
+      "statement": "Divya lives in Kolkata."
+     },
+     {
+      "s": "Divya",
+      "p": "works_at",
+      "e": "TCS",
+      "et": "company",
+      "statement": "Divya works at TCS."
+     }
+    ]
+   },
+   {
+    "at": "2024-02-03T09:00:00Z",
+    "text": "I have a parrot named Kiwi.",
+    "claims": [
+     {
+      "s": "Divya",
+      "p": "has_pet",
+      "e": "Kiwi",
+      "et": "parrot",
+      "statement": "Divya has a parrot named Kiwi."
+     }
+    ]
+   },
+   {
+    "at": "2024-08-10T09:00:00Z",
+    "text": "Got an offer from Flipkart in Bengaluru, I join on 1 September.",
+    "claims": [
+     {
+      "s": "Divya",
+      "p": "works_at",
+      "e": "Flipkart",
+      "et": "company",
+      "from": "2024-09-01",
+      "prec": "day",
+      "statement": "Divya works at Flipkart."
+     }
+    ]
+   },
+   {
+    "at": "2024-09-02T09:00:00Z",
+    "text": "Moved into my Bengaluru flat on 30 August, first day at Flipkart was yesterday.",
+    "claims": [
+     {
+      "s": "Divya",
+      "p": "lives_in",
+      "e": "Bengaluru",
+      "et": "city",
+      "from": "2024-08-30",
+      "prec": "day",
+      "statement": "Divya lives in Bengaluru."
+     }
+    ]
+   },
+   {
+    "at": "2024-09-05T09:00:00Z",
+    "text": "Any tips for commuting on ORR?",
+    "claims": []
+   },
+   {
+    "at": "2025-02-14T09:00:00Z",
+    "text": "Adopted a beagle called Momo last weekend!",
+    "claims": [
+     {
+      "s": "Divya",
+      "p": "has_pet",
+      "e": "Momo",
+      "et": "dog",
+      "from": "2025-02-08",
+      "prec": "day",
+      "statement": "Divya has a beagle called Momo."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Divya",
+    "p": "lives_in",
+    "values": [
+     "Bengaluru"
+    ]
+   },
+   {
+    "s": "Divya",
+    "p": "works_at",
+    "values": [
+     "Flipkart"
+    ]
+   },
+   {
+    "s": "Divya",
+    "p": "works_at",
+    "as_of": "2024-08-20",
+    "values": [
+     "TCS"
+    ]
+   },
+   {
+    "s": "Divya",
+    "p": "lives_in",
+    "as_of": "2024-08-29",
+    "values": [
+     "Kolkata"
+    ]
+   },
+   {
+    "s": "Divya",
+    "p": "has_pet",
+    "values": [
+     "Kiwi",
+     "Momo"
+    ]
+   },
+   {
+    "s": "Divya",
+    "p": "has_pet",
+    "as_of": "2025-01-01",
+    "values": [
+     "Kiwi"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-project-status",
+  "category": "conversation",
+  "author": "Hareesh",
+  "predicates": {
+   "works_on": "many",
+   "project_status": "one",
+   "deadline": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-03-01T09:00:00Z",
+    "text": "I'm working on the kAInet ads optimiser and the forecast hub.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_on",
+      "e": "kAInet",
+      "et": "project",
+      "statement": "Hareesh works on kAInet."
+     },
+     {
+      "s": "Hareesh",
+      "p": "works_on",
+      "e": "Forecast Hub",
+      "et": "project",
+      "statement": "Hareesh works on Forecast Hub."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-01T09:01:00Z",
+    "text": "kAInet is in beta and the deadline for launch is 30 April.",
+    "claims": [
+     {
+      "s": "kAInet",
+      "st": "project",
+      "p": "project_status",
+      "v": "beta",
+      "statement": "kAInet is in beta."
+     },
+     {
+      "s": "kAInet",
+      "st": "project",
+      "p": "deadline",
+      "v": "2025-04-30",
+      "vt": "date",
+      "statement": "kAInet's launch deadline is 30 April 2025."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-10T09:00:00Z",
+    "text": "Launch slipped, the new kAInet deadline is 15 May.",
+    "claims": [
+     {
+      "s": "kAInet",
+      "st": "project",
+      "p": "deadline",
+      "v": "2025-05-15",
+      "vt": "date",
+      "replaces": "2025-04-30",
+      "statement": "kAInet's launch deadline is 15 May 2025."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-16T09:00:00Z",
+    "text": "We launched kAInet yesterday, it's live now.",
+    "claims": [
+     {
+      "s": "kAInet",
+      "st": "project",
+      "p": "project_status",
+      "v": "live",
+      "from": "2025-05-15",
+      "prec": "day",
+      "statement": "kAInet is live."
+     }
+    ]
+   },
+   {
+    "at": "2025-06-01T09:00:00Z",
+    "text": "I handed the forecast hub to Asha, I'm only on kAInet now.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "works_on",
+      "e": "Forecast Hub",
+      "et": "project",
+      "neg": true,
+      "statement": "Hareesh no longer works on Forecast Hub."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "works_on",
+    "values": [
+     "kAInet"
+    ]
+   },
+   {
+    "s": "kAInet",
+    "p": "project_status",
+    "values": [
+     "live"
+    ]
+   },
+   {
+    "s": "kAInet",
+    "p": "deadline",
+    "values": [
+     "2025-05-15"
+    ]
+   },
+   {
+    "s": "kAInet",
+    "p": "project_status",
+    "as_of": "2025-04-01",
+    "values": [
+     "beta"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-family-details",
+  "category": "third_party",
+  "author": "Hareesh",
+  "predicates": {
+   "lives_in": "one",
+   "studies_at": "one",
+   "sibling_of": "many",
+   "parent_of": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-10T09:00:00Z",
+    "text": "My parents live in Vijayawada.",
+    "claims": [
+     {
+      "s": "Hareesh's parents",
+      "st": "people",
+      "p": "lives_in",
+      "e": "Vijayawada",
+      "et": "city",
+      "statement": "Hareesh's parents live in Vijayawada."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-10T09:01:00Z",
+    "text": "My younger brother Karthik is studying at IIT Madras.",
+    "claims": [
+     {
+      "s": "Karthik",
+      "st": "person",
+      "p": "sibling_of",
+      "e": "Hareesh",
+      "et": "person",
+      "statement": "Karthik is Hareesh's younger brother."
+     },
+     {
+      "s": "Karthik",
+      "st": "person",
+      "p": "studies_at",
+      "e": "IIT Madras",
+      "et": "university",
+      "statement": "Karthik studies at IIT Madras."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-10T09:02:00Z",
+    "text": "He lives in the hostel in Chennai.",
+    "claims": [
+     {
+      "s": "Karthik",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Chennai",
+      "et": "city",
+      "statement": "Karthik lives in Chennai."
+     }
+    ]
+   },
+   {
+    "at": "2025-07-01T09:00:00Z",
+    "text": "Karthik graduated and moved to Pune for his first job.",
+    "claims": [
+     {
+      "s": "Karthik",
+      "st": "person",
+      "p": "studies_at",
+      "e": "IIT Madras",
+      "et": "university",
+      "neg": true,
+      "statement": "Karthik no longer studies at IIT Madras."
+     },
+     {
+      "s": "Karthik",
+      "st": "person",
+      "p": "lives_in",
+      "e": "Pune",
+      "et": "city",
+      "statement": "Karthik lives in Pune."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Karthik",
+    "p": "lives_in",
+    "values": [
+     "Pune"
+    ]
+   },
+   {
+    "s": "Karthik",
+    "p": "studies_at",
+    "values": []
+   },
+   {
+    "s": "Karthik",
+    "p": "studies_at",
+    "as_of": "2025-03-01",
+    "values": [
+     "IIT Madras"
+    ]
+   },
+   {
+    "s": "Hareesh's parents",
+    "p": "lives_in",
+    "values": [
+     "Vijayawada"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "lives_in",
+    "values": []
+   }
+  ]
+ },
+ {
+  "id": "long-diet-changes",
+  "category": "negation",
+  "author": "Fatima",
+  "predicates": {
+   "diet": "one",
+   "avoids": "many"
+  },
+  "episodes": [
+   {
+    "at": "2024-01-01T09:00:00Z",
+    "text": "I'm vegetarian and I avoid caffeine.",
+    "claims": [
+     {
+      "s": "Fatima",
+      "p": "diet",
+      "v": "vegetarian",
+      "statement": "Fatima is vegetarian."
+     },
+     {
+      "s": "Fatima",
+      "p": "avoids",
+      "e": "caffeine",
+      "et": "substance",
+      "statement": "Fatima avoids caffeine."
+     }
+    ]
+   },
+   {
+    "at": "2024-06-01T09:00:00Z",
+    "text": "Went fully vegan this month.",
+    "claims": [
+     {
+      "s": "Fatima",
+      "p": "diet",
+      "v": "vegan",
+      "from": "2024-06-01",
+      "prec": "month",
+      "statement": "Fatima is vegan."
+     }
+    ]
+   },
+   {
+    "at": "2024-06-02T09:00:00Z",
+    "text": "Also cutting out sugar.",
+    "claims": [
+     {
+      "s": "Fatima",
+      "p": "avoids",
+      "e": "sugar",
+      "et": "food",
+      "statement": "Fatima avoids sugar."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-05T09:00:00Z",
+    "text": "I'm back on coffee, one cup a day is fine for me now.",
+    "claims": [
+     {
+      "s": "Fatima",
+      "p": "avoids",
+      "e": "caffeine",
+      "et": "substance",
+      "neg": true,
+      "statement": "Fatima no longer avoids caffeine."
+     }
+    ]
+   },
+   {
+    "at": "2025-01-06T09:00:00Z",
+    "text": "Recommend a vegan breakfast?",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Fatima",
+    "p": "diet",
+    "values": [
+     "vegan"
+    ]
+   },
+   {
+    "s": "Fatima",
+    "p": "diet",
+    "as_of": "2024-03-01",
+    "values": [
+     "vegetarian"
+    ]
+   },
+   {
+    "s": "Fatima",
+    "p": "avoids",
+    "values": [
+     "sugar"
+    ]
+   },
+   {
+    "s": "Fatima",
+    "p": "avoids",
+    "as_of": "2024-12-01",
+    "values": [
+     "caffeine",
+     "sugar"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-car-and-commute",
+  "category": "conversation",
+  "author": "Rohan",
+  "predicates": {
+   "owns": "many",
+   "commutes_by": "one"
+  },
+  "episodes": [
+   {
+    "at": "2024-03-01T09:00:00Z",
+    "text": "I drive a Honda City to work.",
+    "claims": [
+     {
+      "s": "Rohan",
+      "p": "owns",
+      "e": "Honda City",
+      "et": "car",
+      "statement": "Rohan owns a Honda City."
+     },
+     {
+      "s": "Rohan",
+      "p": "commutes_by",
+      "v": "car",
+      "statement": "Rohan commutes by car."
+     }
+    ]
+   },
+   {
+    "at": "2024-11-01T09:00:00Z",
+    "text": "Metro opened near my place, I take it to work now.",
+    "claims": [
+     {
+      "s": "Rohan",
+      "p": "commutes_by",
+      "v": "metro",
+      "from": "2024-11-01",
+      "prec": "month",
+      "statement": "Rohan commutes by metro."
+     }
+    ]
+   },
+   {
+    "at": "2025-02-01T09:00:00Z",
+    "text": "Sold the Honda City last week, also bought an e-bike for weekends.",
+    "claims": [
+     {
+      "s": "Rohan",
+      "p": "owns",
+      "e": "Honda City",
+      "et": "car",
+      "neg": true,
+      "from": "2025-01-25",
+      "prec": "day",
+      "statement": "Rohan no longer owns a Honda City."
+     },
+     {
+      "s": "Rohan",
+      "p": "owns",
+      "e": "e-bike",
+      "et": "vehicle",
+      "from": "2025-01-25",
+      "prec": "day",
+      "statement": "Rohan owns an e-bike."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Rohan",
+    "p": "owns",
+    "values": [
+     "e-bike"
+    ]
+   },
+   {
+    "s": "Rohan",
+    "p": "commutes_by",
+    "values": [
+     "metro"
+    ]
+   },
+   {
+    "s": "Rohan",
+    "p": "commutes_by",
+    "as_of": "2024-06-01",
+    "values": [
+     "car"
+    ]
+   },
+   {
+    "s": "Rohan",
+    "p": "owns",
+    "as_of": "2024-12-01",
+    "values": [
+     "Honda City"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-study-plan",
+  "category": "relative_date",
+  "author": "Hareesh",
+  "predicates": {
+   "enrolled_in": "many",
+   "target_score": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-11-03T09:00:00Z",
+    "text": "I enrolled in a CAT coaching programme at TIME last Monday.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "enrolled_in",
+      "e": "TIME CAT coaching",
+      "et": "course",
+      "from": "2025-10-27",
+      "prec": "day",
+      "statement": "Hareesh is enrolled in TIME's CAT coaching programme."
+     }
+    ]
+   },
+   {
+    "at": "2025-11-03T09:01:00Z",
+    "text": "I'm aiming for the 99th percentile.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "target_score",
+      "v": "99th percentile",
+      "statement": "Hareesh is aiming for the 99th percentile in CAT."
+     }
+    ]
+   },
+   {
+    "at": "2025-11-04T09:00:00Z",
+    "text": "How many mocks should I take per month?",
+    "claims": []
+   },
+   {
+    "at": "2025-12-01T09:00:00Z",
+    "text": "Let's be realistic, 97th percentile is my target now.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "target_score",
+      "v": "97th percentile",
+      "statement": "Hareesh is aiming for the 97th percentile in CAT."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "enrolled_in",
+    "values": [
+     "TIME CAT coaching"
+    ]
+   },
+   {
+    "s": "Hareesh",
+    "p": "enrolled_in",
+    "as_of": "2025-10-26",
+    "values": []
+   },
+   {
+    "s": "Hareesh",
+    "p": "target_score",
+    "values": [
+     "97th percentile"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-team-changes",
+  "category": "third_party",
+  "author": "Lena",
+  "predicates": {
+   "reports_to": "one",
+   "team": "one",
+   "works_with": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-05T09:00:00Z",
+    "text": "I'm on the platform team, reporting to Rahul. I pair a lot with Omar.",
+    "claims": [
+     {
+      "s": "Lena",
+      "p": "team",
+      "e": "platform team",
+      "et": "team",
+      "statement": "Lena is on the platform team."
+     },
+     {
+      "s": "Lena",
+      "p": "reports_to",
+      "e": "Rahul",
+      "et": "person",
+      "statement": "Lena reports to Rahul."
+     },
+     {
+      "s": "Lena",
+      "p": "works_with",
+      "e": "Omar",
+      "et": "person",
+      "statement": "Lena works with Omar."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-02T09:00:00Z",
+    "text": "Reorg: from 1 April I'm on the data team under Mei.",
+    "claims": [
+     {
+      "s": "Lena",
+      "p": "team",
+      "e": "data team",
+      "et": "team",
+      "from": "2025-04-01",
+      "prec": "day",
+      "statement": "Lena is on the data team."
+     },
+     {
+      "s": "Lena",
+      "p": "reports_to",
+      "e": "Mei",
+      "et": "person",
+      "from": "2025-04-01",
+      "prec": "day",
+      "statement": "Lena reports to Mei."
+     }
+    ]
+   },
+   {
+    "at": "2025-04-03T09:00:00Z",
+    "text": "Omar came along too, so we still pair.",
+    "claims": [
+     {
+      "s": "Lena",
+      "p": "works_with",
+      "e": "Omar",
+      "et": "person",
+      "statement": "Lena works with Omar."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Lena",
+    "p": "team",
+    "values": [
+     "data team"
+    ]
+   },
+   {
+    "s": "Lena",
+    "p": "reports_to",
+    "values": [
+     "Mei"
+    ]
+   },
+   {
+    "s": "Lena",
+    "p": "reports_to",
+    "as_of": "2025-03-15",
+    "values": [
+     "Rahul"
+    ]
+   },
+   {
+    "s": "Lena",
+    "p": "works_with",
+    "values": [
+     "Omar"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-health-routine",
+  "category": "many_valued",
+  "author": "Nila",
+  "predicates": {
+   "exercises_with": "many",
+   "wake_time": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "New year plan: yoga three times a week and I wake at 6.",
+    "claims": [
+     {
+      "s": "Nila",
+      "p": "exercises_with",
+      "e": "yoga",
+      "et": "activity",
+      "statement": "Nila does yoga."
+     },
+     {
+      "s": "Nila",
+      "p": "wake_time",
+      "v": "6:00",
+      "statement": "Nila wakes at 6:00."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-01T09:00:00Z",
+    "text": "Added swimming on Sundays.",
+    "claims": [
+     {
+      "s": "Nila",
+      "p": "exercises_with",
+      "e": "swimming",
+      "et": "activity",
+      "statement": "Nila swims."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-02T09:00:00Z",
+    "text": "Night shifts started, so I wake at 11 now.",
+    "claims": [
+     {
+      "s": "Nila",
+      "p": "wake_time",
+      "v": "11:00",
+      "statement": "Nila wakes at 11:00."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-03T09:00:00Z",
+    "text": "Good night!",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Nila",
+    "p": "exercises_with",
+    "values": [
+     "swimming",
+     "yoga"
+    ]
+   },
+   {
+    "s": "Nila",
+    "p": "wake_time",
+    "values": [
+     "11:00"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-agent-tool-mix",
+  "category": "trust",
+  "author": "Hareesh",
+  "predicates": {
+   "email": "one",
+   "timezone": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-05-01T09:00:00Z",
+    "kind": "tool_result",
+    "author": "calendar",
+    "text": "Calendar timezone: Asia/Calcutta",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "timezone",
+      "v": "Asia/Calcutta",
+      "statement": "Hareesh's timezone is Asia/Calcutta."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-02T09:00:00Z",
+    "kind": "agent_message",
+    "author": "assistant",
+    "text": "I'll schedule this in Pacific time since you're in California.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "timezone",
+      "v": "America/Los_Angeles",
+      "origin": "inferred",
+      "conf": 0.5,
+      "statement": "Hareesh's timezone is America/Los_Angeles."
+     }
+    ]
+   },
+   {
+    "at": "2025-05-02T09:01:00Z",
+    "text": "No, I'm in India, use IST.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "timezone",
+      "v": "Asia/Calcutta",
+      "replaces": "America/Los_Angeles",
+      "statement": "Hareesh's timezone is Asia/Calcutta."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "timezone",
+    "values": [
+     "Asia/Calcutta"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-subscriptions",
+  "category": "negation",
+  "author": "Kavya",
+  "predicates": {
+   "subscribes_to": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I pay for Netflix, Spotify and Audible.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "Netflix",
+      "et": "service",
+      "statement": "Kavya subscribes to Netflix."
+     },
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "Spotify",
+      "et": "service",
+      "statement": "Kavya subscribes to Spotify."
+     },
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "Audible",
+      "et": "service",
+      "statement": "Kavya subscribes to Audible."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-01T09:00:00Z",
+    "text": "Cancelled Audible, never had time to listen.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "Audible",
+      "et": "service",
+      "neg": true,
+      "statement": "Kavya no longer subscribes to Audible.",
+      "from": "2025-03-01",
+      "prec": "day"
+     }
+    ]
+   },
+   {
+    "at": "2025-03-05T09:00:00Z",
+    "text": "Signed up for JioCinema for the cricket.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "JioCinema",
+      "et": "service",
+      "statement": "Kavya subscribes to JioCinema.",
+      "from": "2025-03-05",
+      "prec": "day"
+     }
+    ]
+   },
+   {
+    "at": "2025-04-01T09:00:00Z",
+    "text": "Dropped Netflix too.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "Netflix",
+      "et": "service",
+      "neg": true,
+      "statement": "Kavya no longer subscribes to Netflix.",
+      "from": "2025-04-01",
+      "prec": "day"
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Kavya",
+    "p": "subscribes_to",
+    "values": [
+     "JioCinema",
+     "Spotify"
+    ]
+   },
+   {
+    "s": "Kavya",
+    "p": "subscribes_to",
+    "as_of": "2025-02-01",
+    "values": [
+     "Audible",
+     "Netflix",
+     "Spotify"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "long-restated-older-date",
+  "category": "out_of_order",
+  "author": "Arjun",
+  "predicates": {
+   "works_at": "one",
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-06-01T09:00:00Z",
+    "text": "I work at Zoho in Chennai.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Zoho",
+      "et": "company",
+      "statement": "Arjun works at Zoho."
+     },
+     {
+      "s": "Arjun",
+      "p": "lives_in",
+      "e": "Chennai",
+      "et": "city",
+      "statement": "Arjun lives in Chennai."
+     }
+    ]
+   },
+   {
+    "at": "2025-06-02T09:00:00Z",
+    "text": "Before Zoho I was at Freshworks from 2021 to 2024.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Freshworks",
+      "et": "company",
+      "from": "2021-01-01",
+      "prec": "year",
+      "statement": "Arjun worked at Freshworks."
+     }
+    ]
+   },
+   {
+    "at": "2025-06-03T09:00:00Z",
+    "text": "And I joined Zoho in January 2025.",
+    "claims": [
+     {
+      "s": "Arjun",
+      "p": "works_at",
+      "e": "Zoho",
+      "et": "company",
+      "from": "2025-01-01",
+      "prec": "month",
+      "statement": "Arjun works at Zoho."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Arjun",
+    "p": "works_at",
+    "values": [
+     "Zoho"
+    ]
+   },
+   {
+    "s": "Arjun",
+    "p": "works_at",
+    "as_of": "2023-06-01",
+    "values": [
+     "Freshworks"
+    ]
+   },
+   {
+    "s": "Arjun",
+    "p": "lives_in",
+    "values": [
+     "Chennai"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "small-talk-only",
+  "category": "noise",
+  "author": "Nila",
+  "predicates": {
+   "likes": "many"
+  },
+  "episodes": [
+   {
+    "at": "2025-02-01T09:00:00Z",
+    "text": "Good morning!",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:01:00Z",
+    "text": "What's the weather like today?",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:02:00Z",
+    "text": "I'm a bit tired right now.",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:03:00Z",
+    "text": "Remind me to call mom at 6.",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:04:00Z",
+    "text": "Thanks, bye.",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Nila",
+    "p": "likes",
+    "values": []
+   }
+  ]
+ },
+ {
+  "id": "hypothetical-not-fact",
+  "category": "noise",
+  "author": "Rohan",
+  "predicates": {
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-02-01T09:00:00Z",
+    "text": "I live in Gurugram.",
+    "claims": [
+     {
+      "s": "Rohan",
+      "p": "lives_in",
+      "e": "Gurugram",
+      "et": "city",
+      "statement": "Rohan lives in Gurugram."
+     }
+    ]
+   },
+   {
+    "at": "2025-02-01T09:01:00Z",
+    "text": "If I ever moved to Goa, what would rent look like?",
+    "claims": []
+   },
+   {
+    "at": "2025-02-01T09:02:00Z",
+    "text": "My friend thinks I should move to Goa, but I'm not sure.",
+    "claims": []
+   }
+  ],
+  "expect": [
+   {
+    "s": "Rohan",
+    "p": "lives_in",
+    "values": [
+     "Gurugram"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "same-moment-disagreement",
+  "category": "trust",
+  "author": "Hareesh",
+  "predicates": {
+   "prefers_editor": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-09-01T09:00:00Z",
+    "text": "My editor is VS Code.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "prefers_editor",
+      "v": "VS Code",
+      "from": "2025-09-01",
+      "prec": "day",
+      "statement": "Hareesh prefers VS Code."
+     }
+    ]
+   },
+   {
+    "at": "2025-09-01T09:00:30Z",
+    "text": "Hmm, I mostly use Neovim actually.",
+    "claims": [
+     {
+      "s": "Hareesh",
+      "p": "prefers_editor",
+      "v": "Neovim",
+      "from": "2025-09-01",
+      "prec": "day",
+      "statement": "Hareesh prefers Neovim."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Hareesh",
+    "p": "prefers_editor",
+    "values": [
+     "VS Code"
+    ]
+   }
+  ]
+ }
+]

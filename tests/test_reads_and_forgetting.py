@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import unicodedata
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,6 +10,7 @@ from agentmem_server.domain.errors import ValidationFailedError
 from agentmem_server.domain.inputs import EpisodeInput, PredicateInput
 from agentmem_server.domain.models import ScopeRef, TimeFilter
 from agentmem_server.domain.reads import ContextRequest, SearchRequest
+from agentmem_server.retrieval.search import query_terms
 from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.inspection import InspectService
@@ -261,3 +263,55 @@ def _episode_with(runtime, project, needle: str, scope_kind: str = "user"):
         ).fetchone()
     assert row is not None
     return row["id"]
+
+
+def fullwidth(text: str) -> str:
+    return "".join(chr(ord(char) + 0xFEE0) if "!" <= char <= "~" else char for char in text)
+
+
+@pytest.mark.parametrize(
+    ("stored", "asked"),
+    [
+        (unicodedata.normalize("NFD", "José Álvarez"), unicodedata.normalize("NFC", "josé álvarez")),
+        (unicodedata.normalize("NFC", "José Álvarez"), unicodedata.normalize("NFD", "JOSÉ ÁLVAREZ")),
+        ("Hauptstraße 12", "HAUPTSTRASSE 12"),
+        (fullwidth("Blue Ridge"), "Blue Ridge"),
+    ],
+)
+def test_erase_text_finds_every_unicode_spelling(runtime, project, stored: str, asked: str):
+    IngestService(runtime).ingest(
+        project,
+        USER,
+        EpisodeInput(kind="user_message", content=f"My contact is {stored}, call soon.", extract=False),
+        WriteContext(),
+    )
+    remember(runtime, project, "contact", value=f"{stored} on weekdays")
+    report = EraseService(runtime).erase(
+        project, USER, EraseRequest(target=EraseTargetKind.TEXT, text=asked), WriteContext()
+    )
+    assert report.verified, report
+    assert report.redacted["episodes"] == 1
+    with runtime.db.read(project.id) as conn:
+        content = conn.execute("SELECT content FROM episodes WHERE project_id = %s", (project.id,)).fetchone()
+        facts = conn.execute(
+            "SELECT count(*) AS n FROM facts WHERE project_id = %s AND predicate = 'contact'", (project.id,)
+        ).fetchone()
+    assert content is not None and stored not in content["content"]
+    assert content["content"].startswith("My contact is ") and content["content"].endswith(", call soon.")
+    assert facts == {"n": 0}
+
+
+def test_names_in_different_unicode_forms_are_one_entity(runtime, project):
+    remember(runtime, project, "colleague", unicodedata.normalize("NFC", "José"), cardinality=Cardinality.MANY)
+    remember(runtime, project, "colleague", unicodedata.normalize("NFD", "José"), cardinality=Cardinality.MANY)
+    remember(runtime, project, "colleague", fullwidth("Jos") + "é", cardinality=Cardinality.MANY)
+    assert len(current(runtime, project, "colleague")) == 1
+
+
+def test_search_matches_words_in_any_unicode_form(runtime, project):
+    remember(runtime, project, "street", value=unicodedata.normalize("NFD", "Café Müller, Hauptstraße"))
+    reads = ReadService(runtime)
+    for asked in ["café", unicodedata.normalize("NFD", "MÜLLER"), "hauptstraße", fullwidth("CAFE") + "\u0301"]:
+        assert query_terms(asked)
+        hits = reads.search(project, USER, SearchRequest(query=asked), WriteContext()).hits
+        assert hits and "text" in hits[0].matched_by, asked

@@ -28,7 +28,7 @@ from agentmem_server.domain.fingerprints import (
     statement_fingerprint,
 )
 from agentmem_server.domain.models import ScopeRef
-from agentmem_server.domain.values import content_hash, display_value, normalize_text
+from agentmem_server.domain.values import content_hash, display_value, find_folded, normalize_text
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.fences import add_fences
 from agentmem_server.store.log import WriteContext, record_operation
@@ -62,20 +62,12 @@ class ErasePlan:
     probes: list[Probe] = field(default_factory=list)
 
 
-def find_all_casefold(haystack: str, needle: str) -> list[tuple[int, int]]:
-    target = needle.casefold()
-    width = len(needle)
-    if width == 0:
-        return []
-    spans: list[tuple[int, int]] = []
-    index = 0
-    while index + width <= len(haystack):
-        if haystack[index : index + width].casefold() == target:
-            spans.append((index, index + width))
-            index += width
-        else:
-            index += 1
-    return spans
+def _folded(expression: str) -> str:
+    return f'normalize(upper(normalize({expression}, NFKC) COLLATE "und-x-icu"), NFKC)'
+
+
+def _contains(column: str) -> str:
+    return f"strpos({_folded(column)}, {_folded('%s::text')}) > 0"
 
 
 def merge_spans(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -211,8 +203,11 @@ class EraseService:
         plan.fact_ids.update(
             row["id"]
             for row in conn.execute(
-                "SELECT id FROM facts WHERE scope_id = ANY(%s) AND (strpos(lower(statement), lower(%s)) > 0 "
-                "OR strpos(lower(coalesce(object_value #>> '{}', '')), lower(%s)) > 0)",
+                "SELECT id FROM facts WHERE scope_id = ANY(%s) AND ("
+                + _contains("statement")
+                + " OR "
+                + _contains("coalesce(object_value #>> '{}', '')")
+                + ")",
                 (subtree, text, text),
             ).fetchall()
         )
@@ -232,10 +227,10 @@ class EraseService:
                 ).fetchall()
             )
         for row in conn.execute(
-            "SELECT id, content FROM episodes WHERE scope_id = ANY(%s) AND strpos(lower(content), lower(%s)) > 0",
+            "SELECT id, content FROM episodes WHERE scope_id = ANY(%s) AND " + _contains("content"),
             (subtree, text),
         ).fetchall():
-            spans = find_all_casefold(row["content"], text)
+            spans = find_folded(row["content"], text)
             if spans:
                 plan.redactions.setdefault(row["id"], []).extend(spans)
 
@@ -396,8 +391,7 @@ class EraseService:
             found.update(
                 row["id"]
                 for row in conn.execute(
-                    "SELECT id FROM reads WHERE project_id = %s AND scope_id = ANY(%s) "
-                    "AND strpos(lower(query), lower(%s)) > 0",
+                    "SELECT id FROM reads WHERE project_id = %s AND scope_id = ANY(%s) AND " + _contains("query"),
                     (project.id, plan.scan_scopes, text),
                 ).fetchall()
             )
@@ -491,7 +485,7 @@ class EraseService:
             row = fetch_one(conn, "SELECT query FROM reads WHERE id = %s FOR UPDATE", (read_id,))
             query = row["query"]
             for probe in plan.probes:
-                query = redact(query, find_all_casefold(query, probe.text), fill)
+                query = redact(query, find_folded(query, probe.text), fill)
             conn.execute(
                 "UPDATE reads SET query = %s, returned_fact_ids = ARRAY(SELECT unnest(returned_fact_ids) "
                 "EXCEPT SELECT unnest(%s::uuid[])) WHERE id = %s",
@@ -627,9 +621,11 @@ class EraseService:
             hits = {
                 "facts": _probe_count(
                     conn,
-                    "SELECT count(*) AS n FROM facts WHERE scope_id = ANY(%s) AND "
-                    "(strpos(lower(statement), lower(%s)) > 0 "
-                    "OR strpos(lower(coalesce(object_value #>> '{}', '')), lower(%s)) > 0)",
+                    "SELECT count(*) AS n FROM facts WHERE scope_id = ANY(%s) AND ("
+                    + _contains("statement")
+                    + " OR "
+                    + _contains("coalesce(object_value #>> '{}', '')")
+                    + ")",
                     (surviving_scopes, probe.text, probe.text),
                 ),
                 "entities": _probe_count(
@@ -639,19 +635,17 @@ class EraseService:
                 ),
                 "episodes": _probe_count(
                     conn,
-                    "SELECT count(*) AS n FROM episodes WHERE scope_id = ANY(%s) "
-                    "AND strpos(lower(content), lower(%s)) > 0",
+                    "SELECT count(*) AS n FROM episodes WHERE scope_id = ANY(%s) AND " + _contains("content"),
                     (surviving_scopes, probe.text),
                 ),
                 "reads": _probe_count(
                     conn,
-                    "SELECT count(*) AS n FROM reads WHERE project_id = %s AND strpos(lower(query), lower(%s)) > 0",
+                    "SELECT count(*) AS n FROM reads WHERE project_id = %s AND " + _contains("query"),
                     (project.id, probe.text),
                 ),
                 "operations": _probe_count(
                     conn,
-                    "SELECT count(*) AS n FROM operations WHERE project_id = %s "
-                    "AND strpos(lower(payload::text), lower(%s)) > 0",
+                    "SELECT count(*) AS n FROM operations WHERE project_id = %s AND " + _contains("payload::text"),
                     (project.id, probe.text),
                 ),
             }

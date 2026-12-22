@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import unicodedata
 from collections.abc import Callable, Mapping, Sequence, Sized
 from datetime import datetime
 from typing import Any
@@ -23,7 +24,7 @@ from agentmem_server.telemetry import tracer
 def query_terms(text: str) -> list[str]:
     terms: list[str] = []
     current: list[str] = []
-    for char in text.casefold():
+    for char in unicodedata.normalize("NFKC", text).lower():
         if char.isalnum():
             current.append(char)
         elif current:

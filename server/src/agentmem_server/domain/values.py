@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import unicodedata
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -10,8 +11,43 @@ from agentmem_server.domain.errors import ValidationFailedError
 ScalarValue = str | float | bool
 
 
+def fold(value: str) -> str:
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", value).casefold())
+
+
+def _base(text: str) -> str:
+    return unicodedata.normalize("NFD", text)[:1]
+
+
+def find_folded(haystack: str, needle: str) -> list[tuple[int, int]]:
+    target = fold(needle)
+    if not target:
+        return []
+    first = _base(target)
+    spans: list[tuple[int, int]] = []
+    size = len(haystack)
+    index = 0
+    while index < size:
+        if unicodedata.combining(haystack[index]) or _base(fold(haystack[index])) != first:
+            index += 1
+            continue
+        end = index
+        piece = ""
+        while end < size and len(piece) < len(target):
+            end += 1
+            while end < size and unicodedata.combining(haystack[end]):
+                end += 1
+            piece = fold(haystack[index:end])
+        if piece == target:
+            spans.append((index, end))
+            index = end
+        else:
+            index += 1
+    return spans
+
+
 def normalize_text(value: str) -> str:
-    return " ".join(value.casefold().split())
+    return " ".join(fold(value).split())
 
 
 def number_tokens(value: str) -> tuple[str, ...]:
@@ -22,7 +58,7 @@ def number_tokens(value: str) -> tuple[str, ...]:
 def normalize_identifier(value: str) -> str:
     pieces: list[str] = []
     current: list[str] = []
-    for char in value.strip().casefold():
+    for char in fold(value.strip()):
         if char.isalnum():
             current.append(char)
         elif current:

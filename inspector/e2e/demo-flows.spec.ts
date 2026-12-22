@@ -1,18 +1,6 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-const password = process.env.E2E_PASSWORD ?? "";
-const shots = process.env.E2E_SCREENSHOTS ?? "test-results/screens";
-
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"));
-}
-
-async function shot(page: Page, name: string) {
-  await page.screenshot({ path: `${shots}/${name}.png`, fullPage: true });
-}
+import { shot, signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
 
@@ -20,7 +8,8 @@ test("why did it say I live in Pune", async ({ page }) => {
   await signIn(page);
   await page.goto("/runs");
   await page.getByRole("link", { name: "demo-chat" }).click();
-  await page.goto(`${new URL(page.url()).pathname}?step=2&user=hareesh`);
+  await page.waitForURL("**/runs/demo-chat**");
+  await page.goto("/runs/demo-chat?step=2&user=hareesh");
   await expect(page.getByText("What the agent read at this step")).toBeVisible();
   await expect(page.getByText("Hareesh lives in Pune").first()).toBeVisible();
   await shot(page, "flow1-run-step-read-pune");

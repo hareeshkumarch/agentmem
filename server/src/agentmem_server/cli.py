@@ -22,13 +22,19 @@ def _migrate() -> int:
 
 
 def _create_project(name: str, label: str) -> int:
+    if not name.strip():
+        print("the project name cannot be blank", file=sys.stderr)
+        return 2
     conn = connect(get_settings().database_url)
     try:
         with conn.transaction():
+            existed = conn.execute("SELECT 1 FROM projects WHERE name = %s", (name.strip(),)).fetchone() is not None
             project = ensure_project(conn, name)
             key = issue_key(conn, project.id, label)
     finally:
         conn.close()
+    if existed:
+        print(f"project {project.name} already exists; issued another key for it")
     print(f"project: {project.name} ({project.id})")
     print(f"api key: {key}")
     print("The key is shown once. Store it somewhere safe.")
@@ -68,6 +74,45 @@ def _index() -> int:
     for spec in specs:
         print(f"vector index {spec.name} ready for {spec.model} ({spec.dimensions} dimensions)")
     return 0
+
+
+def _reembed(project_name: str | None, batch: int, drop_old: bool, check: bool) -> int:
+    from agentmem_server.api.app import build_runtime
+    from agentmem_server.services.indexing import build_vector_index
+    from agentmem_server.services.reembed import ReembedService
+
+    runtime = build_runtime(get_settings())
+    runtime.db.open()
+    try:
+        service = ReembedService(runtime, batch)
+        projects = service.projects(project_name)
+        if not projects:
+            print(f"no project named {project_name}" if project_name else "no projects yet", file=sys.stderr)
+            return 1
+        print(f"embedding model: {runtime.embedder.model_id}")
+        for project in projects:
+            if check:
+                for label, (covered, total) in service.coverage(project).items():
+                    print(f"{project.name}: {label} {covered}/{total} have vectors for this model")
+                continue
+            report = service.run(project, drop_old=drop_old)
+            added = ", ".join(f"{count} {label}" for label, count in report.added.items())
+            print(f"{project.name}: added vectors for {added}")
+            if report.dropped:
+                dropped = ", ".join(f"{count} {label}" for label, count in report.dropped.items())
+                print(f"{project.name}: removed other models' vectors for {dropped}")
+        if not check:
+            build_vector_index(runtime)
+    finally:
+        runtime.db.close()
+    return 0
+
+
+def _positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return value
 
 
 def _worker(count: int) -> int:
@@ -127,7 +172,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("revoke-key", help="revoke the API key read from standard input")
     commands.add_parser("index", help="build the vector index for the configured embedding model")
     worker = commands.add_parser("worker", help="run background job workers without the HTTP API")
-    worker.add_argument("--count", type=int, default=1)
+    worker.add_argument("--count", type=_positive, default=1)
+    reembed = commands.add_parser(
+        "reembed", help="add vectors from the configured embedding model to facts, entities and predicates"
+    )
+    reembed.add_argument("--project", default=None, help="only this project (default: every project)")
+    reembed.add_argument("--batch", type=_positive, default=256)
+    reembed.add_argument("--drop-old", action="store_true", help="remove vectors made by other models afterwards")
+    reembed.add_argument("--check", action="store_true", help="only report how many rows have vectors")
     serve = commands.add_parser("serve", help="run the HTTP API")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
@@ -142,6 +194,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _index()
     if args.command == "worker":
         return _worker(args.count)
+    if args.command == "reembed":
+        return _reembed(args.project, args.batch, args.drop_old, args.check)
     return _serve(args.host, args.port)
 
 

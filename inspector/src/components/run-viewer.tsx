@@ -11,6 +11,8 @@ import { formatMoment } from "@/lib/format";
 import { useSetParams } from "@/lib/scope";
 import type { RunSummary, StepView } from "@/lib/types";
 
+const LAST_STEP = 2_147_483_647;
+
 export function RunViewer() {
   const { runId } = useParams<{ runId: string }>();
   const run = decodeURIComponent(runId);
@@ -20,8 +22,15 @@ export function RunViewer() {
     queryKey: ["runs", "all"],
     queryFn: () => get<RunSummary[]>("runs", { limit: 500 }),
   });
-  const latest = summary.data?.find((item) => item.run_id === run)?.max_step ?? null;
+  const listed = summary.data?.find((item) => item.run_id === run)?.max_step ?? null;
   const requested = params.get("step");
+  const probe = useQuery({
+    queryKey: ["step", run, LAST_STEP],
+    queryFn: () => get<StepView>(`runs/${encodeURIComponent(run)}/steps/${LAST_STEP}`),
+    enabled: summary.isSuccess && listed === null && requested === null,
+  });
+  const probed = probe.data?.steps.at(-1) ?? null;
+  const latest = listed ?? probed;
   const step = requested !== null ? Number(requested) : latest;
   const view = useQuery({
     queryKey: ["step", run, step],
@@ -56,7 +65,9 @@ export function RunViewer() {
       {summary.isPending || view.isPending ? <Loading label="Loading run" /> : null}
       {summary.error ? <ErrorNote error={summary.error} /> : null}
       {view.error ? <ErrorNote error={view.error} /> : null}
-      {summary.data && latest === null && requested === null ? <Empty>This run has no numbered steps.</Empty> : null}
+      {summary.data && latest === null && requested === null && !probe.isPending ? (
+        <Empty>This run has no numbered steps.</Empty>
+      ) : null}
       {view.data ? (
         <div className="grid gap-3 py-3 lg:grid-cols-2">
           <section className="bg-white">

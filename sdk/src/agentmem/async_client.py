@@ -27,7 +27,7 @@ class AsyncMemory:
         agent: str | None = None,
         session: str | None = None,
         actor: str | None = None,
-        timeout: float = 30.0,
+        timeout: float = 120.0,
         retry: RetryPolicy | None = None,
         http_client: httpx.AsyncClient | None = None,
     ) -> None:
@@ -147,6 +147,8 @@ class AsyncMemory:
         return result
 
     async def wait_for_job(self, job_id: UUID, *, timeout: float = 60.0, poll: float = 0.5) -> models.Job:
+        if poll <= 0:
+            raise ValueError("poll must be positive")
         deadline = time.monotonic() + timeout
         while True:
             current = await self.job(job_id)
@@ -240,15 +242,15 @@ class AsyncMemory:
         value: Value | None = None,
         value_type: str | None = None,
         statement: str | None = None,
+        valid_from: datetime | None = None,
+        source_text: str | None = None,
     ) -> models.WriteResult:
-        body: dict[str, Any] = {"object": calls.object_body(entity, entity_id, value, value_type, None)}
-        if statement is not None:
-            body["statement"] = statement
+        body = calls.correction_body(entity, entity_id, value, value_type, statement, valid_from, source_text)
         result: models.WriteResult = await self.send(calls.correct(self._scope, fact_id, body))
         return result
 
-    async def retract(self, fact_id: UUID, *, reason: str = "") -> models.WriteResult:
-        result: models.WriteResult = await self.send(calls.retract(self._scope, fact_id, reason, None))
+    async def retract(self, fact_id: UUID, *, reason: str = "", source_text: str | None = None) -> models.WriteResult:
+        result: models.WriteResult = await self.send(calls.retract(self._scope, fact_id, reason, source_text))
         return result
 
     async def search(
@@ -359,7 +361,7 @@ class AsyncMemory:
         if len(chosen) != 1:
             raise ValueError("pass exactly one of fact_id, entity, entity_id, episode_id, text or everything=True")
         if chosen[0] == "entity" and entity_id is None and entity is not None:
-            found: list[models.Entity] = await self.send(calls.entities(self._scope, entity, 50))
+            found: list[models.Entity] = await self.send(calls.entities(self._scope, entity, calls.ENTITY_LOOKUP_LIMIT))
             entity_id = calls.pick_entity(found, entity).id
         ids = {
             "fact_id": str(fact_id) if fact_id else None,

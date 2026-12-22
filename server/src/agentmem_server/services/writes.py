@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 import psycopg
 
-from agentmem_server.db.pool import Connection
+from agentmem_server.db.pool import Connection, fetch_one
 from agentmem_server.domain.enums import (
     Cardinality,
     ClaimOrigin,
@@ -41,7 +42,7 @@ from agentmem_server.services.runtime import Runtime, predicate_text
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store import predicates as predicate_store
 from agentmem_server.store.entities import get_entity, resolve_or_create_entity
-from agentmem_server.store.episodes import store_episode
+from agentmem_server.store.episodes import StoredEpisode, store_episode
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.policies import current_policy
 from agentmem_server.store.scopes import Project, ancestor_of_kind, resolve_visible, visible_scope_ids
@@ -203,7 +204,7 @@ class WriteService:
             - (self._rt.settings.resolution.inference_trust_penalty if data.origin is ClaimOrigin.INFERRED else 0),
             valid_from=ensure_aware(data.valid_from) if data.valid_from else None,
             precision=data.valid_from_precision or (TimePrecision.EXACT if data.valid_from else TimePrecision.UNKNOWN),
-            observed_at=episode.occurred_at,
+            observed_at=_observed(conn, episode),
             polarity=Polarity.NEGATE if data.negate else Polarity.ASSERT,
             replaces_key=None,
             target_fact_id=None,
@@ -473,8 +474,8 @@ class WriteService:
         needs_subject = subject is None and data.subject_id is not None
         needs_object = data.object is not None and data.object.entity_id is not None
         if needs_subject or needs_object:
-            with self._rt.db.read(project.id) as conn:
-                visible = resolve_visible(conn, project, scope, create=False)
+            with self._rt.db.transaction(project.id) as conn:
+                visible = resolve_visible(conn, project, scope, create=True)
                 if needs_subject and data.subject_id is not None:
                     subject = get_entity(conn, data.subject_id, visible).name
                 if needs_object and data.object is not None and data.object.entity_id is not None:
@@ -602,3 +603,10 @@ def _resolved_display(obj: ResolvedObject | None) -> str:
     if obj.value is None:
         return ""
     return display_value(obj.value_type, obj.value)
+
+
+def _observed(conn: Connection, episode: StoredEpisode) -> datetime:
+    if not episode.duplicate:
+        return episode.occurred_at
+    moment: datetime = fetch_one(conn, "SELECT now() AS now", ())["now"]
+    return moment

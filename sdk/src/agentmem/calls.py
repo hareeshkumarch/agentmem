@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
@@ -13,6 +13,7 @@ from agentmem import models
 from agentmem.errors import AmbiguousEntityError
 
 Value = str | float | bool
+ENTITY_LOOKUP_LIMIT = 1000
 
 
 @dataclass(frozen=True)
@@ -21,12 +22,16 @@ class Scope:
     agent: str | None = None
     session: str | None = None
 
+    def __post_init__(self) -> None:
+        for key, value in self.parts():
+            if value is not None and not value.strip():
+                raise ValueError(f"{key} cannot be blank; leave it out instead")
+
+    def parts(self) -> tuple[tuple[str, str | None], ...]:
+        return (("user", self.user), ("agent", self.agent), ("session", self.session))
+
     def body(self) -> dict[str, str]:
-        return {
-            key: value
-            for key, value in (("user", self.user), ("agent", self.agent), ("session", self.session))
-            if value
-        }
+        return {key: value for key, value in self.parts() if value is not None}
 
 
 @dataclass(frozen=True)
@@ -45,6 +50,36 @@ def _iso(value: datetime | None) -> str | None:
     if value.tzinfo is None:
         raise ValueError("datetimes sent to agentmem need a timezone")
     return value.isoformat()
+
+
+def jsonable(value: Any) -> Any:
+    if isinstance(value, datetime):
+        return _iso(value)
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, Mapping):
+        return {str(key): jsonable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [jsonable(item) for item in value]
+    return value
+
+
+def correction_body(
+    entity: str | None,
+    entity_id: UUID | None,
+    value: Value | None,
+    value_type: str | None,
+    statement: str | None,
+    valid_from: datetime | None,
+    source_text: str | None,
+) -> dict[str, Any]:
+    body: dict[str, Any] = {"object": object_body(entity, entity_id, value, value_type, None)}
+    for key, item in (("statement", statement), ("source_text", source_text), ("valid_from", _iso(valid_from))):
+        if item is not None:
+            body[key] = item
+    return body
 
 
 def _time(as_of: datetime | None, known_at: datetime | None, include_history: bool) -> dict[str, Any]:
@@ -86,7 +121,7 @@ def ingest(
         "content": text,
         "author": author,
         "occurred_at": _iso(occurred_at),
-        "metadata": dict(metadata or {}),
+        "metadata": jsonable(dict(metadata or {})),
         "extract": extract,
         "allow_erased": allow_erased,
     }
@@ -167,7 +202,7 @@ def remember_facts(scope: Scope, facts: Sequence[Mapping[str, Any]], atomic: boo
         "POST",
         "/v1/facts/batch",
         models.BatchResult,
-        json={"scope": scope.body(), "facts": [dict(fact) for fact in facts], "atomic": atomic},
+        json={"scope": scope.body(), "facts": [jsonable(dict(fact)) for fact in facts], "atomic": atomic},
     )
 
 
@@ -310,7 +345,7 @@ def timeline(scope: Scope, entity_id: UUID) -> Call:
 
 
 def step(run_id: str, number: int) -> Call:
-    return Call("GET", f"/v1/runs/{run_id}/steps/{number}", models.StepView)
+    return Call("GET", f"/v1/runs/{quote(run_id, safe='')}/steps/{number}", models.StepView)
 
 
 def operations(run_id: str | None, limit: int) -> Call:

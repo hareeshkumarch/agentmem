@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response
 
-from agentmem_server.api.deps import ContextDep, ProjectDep, ScopeQueryDep, ServicesDep, TimeQueryDep
+from agentmem_server.api.deps import MAX_OFFSET, ContextDep, ProjectDep, ScopeQueryDep, ServicesDep, TimeQueryDep
 from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.api.schemas import (
@@ -42,7 +42,7 @@ def episodes(
     scope: ScopeQueryDep,
     run_id: NulFree | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[EpisodeView]:
     return services.browse.episodes(project, scope, run_id, limit, offset)
 
@@ -84,7 +84,7 @@ def facts(
     predicate: NulFree | None = None,
     status: Annotated[list[FactStatus] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[FactView]:
     return services.browse.facts(
         project,

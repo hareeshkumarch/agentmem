@@ -12,6 +12,9 @@ from agentmem_server.store.log import operation_from_row
 SEPARATOR = "-"
 
 
+MAX_BIGINT = 2**63 - 1
+
+
 @dataclass(frozen=True, order=True)
 class Cursor:
     xid: int
@@ -23,9 +26,13 @@ class Cursor:
     @staticmethod
     def decode(raw: str) -> Cursor:
         head, separator, tail = raw.strip().partition(SEPARATOR)
-        if not separator or not head.isdigit() or not tail.isdigit():
+        parts = (head, tail)
+        if not separator or not all(part.isascii() and part.isdigit() for part in parts):
             raise ValidationFailedError("since must be a memory version returned by agentmem")
-        return Cursor(int(head), int(tail))
+        xid, seq = (int(part) for part in parts)
+        if xid > MAX_BIGINT or seq > MAX_BIGINT:
+            raise ValidationFailedError("since must be a memory version returned by agentmem")
+        return Cursor(xid, seq)
 
 
 def current_version(conn: Connection) -> Cursor:

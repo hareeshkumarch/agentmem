@@ -61,7 +61,7 @@ def build_vector_index(runtime: Runtime) -> list[IndexSpec]:
         finally:
             conn.close()
     except Exception as exc:
-        runtime.vector_indexes.mark_failed(f"{type(exc).__name__}: {exc}")
+        runtime.vector_indexes.mark_failed(f"{type(exc).__name__}; see the server log")
         logger.exception("vector index build failed; vector search uses exact scans until it succeeds")
         raise
     runtime.vector_indexes.mark_ready(built, iterative_scan=iterative)

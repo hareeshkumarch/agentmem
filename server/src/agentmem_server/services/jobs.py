@@ -20,7 +20,7 @@ from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.ingest import IngestService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import jobs as job_store
-from agentmem_server.store.idempotency import IdempotencyClaim, IdempotencyRaceError, lookup
+from agentmem_server.store.idempotency import JOB_KEY_PREFIX, IdempotencyClaim, IdempotencyRaceError, lookup
 from agentmem_server.store.jobs import ClaimedJob
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, load_project
@@ -172,7 +172,7 @@ class JobWorker:
             return
         claim = IdempotencyClaim(
             project_id=job.project_id,
-            key=f"agentmem-job:{job.id}",
+            key=f"{JOB_KEY_PREFIX}{job.id}",
             request_hash=job.request_hash,
             retention_hours=self._rt.settings.idempotency_retention_hours,
         )
@@ -212,7 +212,8 @@ class JobWorker:
             self._finish(job, JobStatus.FAILED, error_code=exc.code, error=str(exc))
         except Exception as exc:
             logger.exception("job %s failed unexpectedly", job.id)
-            self._retry_or_stop(job, "internal_error", f"{type(exc).__name__}: {exc}", retryable=True)
+            summary = str(exc).splitlines()[0] if str(exc) else ""
+            self._retry_or_stop(job, "internal_error", f"{type(exc).__name__}: {summary}", retryable=True)
         else:
             self._finish(job, JobStatus.SUCCEEDED, result=result.model_dump(mode="json"))
 

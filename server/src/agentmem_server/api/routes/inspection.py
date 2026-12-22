@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Path, Query
 
 from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.api.errors import ERROR_RESPONSES
@@ -62,5 +62,10 @@ def runs(
 
 
 @router.get("/runs/{run_id}/steps/{step}", response_model=StepView)
-def run_step(run_id: str, step: int, services: ServicesDep, project: ProjectDep) -> StepView:
+def run_step(
+    run_id: Annotated[NulFree, Path(max_length=200)],
+    step: Annotated[int, Path(ge=0, le=2**31 - 1)],
+    services: ServicesDep,
+    project: ProjectDep,
+) -> StepView:
     return services.inspect.step(project, run_id, step)

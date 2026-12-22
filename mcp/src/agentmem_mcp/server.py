@@ -9,10 +9,10 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import httpx
-from agentmem import AsyncMemory
+from agentmem import AgentMemError, AmbiguousEntityError, AsyncMemory
 from agentmem import calls as agentmem_calls
 from agentmem.calls import Call
-from agentmem.models import ChangePage, EraseReport, Fact, FactHistory, Job, WriteResult
+from agentmem.models import ChangePage, Entity, EraseReport, Fact, FactHistory, Job, WriteResult
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
@@ -149,6 +149,48 @@ def _write(result: WriteResult) -> WriteOut:
     )
 
 
+def _forget_target(fact_id: UUID | None, text: str | None, entity: str | None) -> str:
+    given = {"fact": fact_id, "text": text, "entity": entity}
+    chosen = [name for name, item in given.items() if item is not None]
+    if len(chosen) != 1:
+        raise ToolError("give exactly one of fact_id, text or entity")
+    return chosen[0]
+
+
+def _pick(found: list[Entity], name: str) -> UUID:
+    try:
+        return agentmem_calls.pick_entity(found, name).id
+    except AmbiguousEntityError as exc:
+        raise ToolError(f"{exc.code}: {exc.message}") from exc
+
+
+def _fact_body(
+    subject: str,
+    predicate: str,
+    entity: str | None,
+    value: str | None,
+    cardinality: str | None,
+    valid_from: datetime | None,
+    allow_erased: bool,
+) -> dict[str, Any]:
+    if (entity is None) == (value is None):
+        raise ToolError("give exactly one of entity or value")
+    if valid_from is not None and valid_from.tzinfo is None:
+        raise ToolError("valid_from needs a timezone offset, for example 2026-12-01T00:00:00+05:30")
+    body: dict[str, Any] = {
+        "subject": subject,
+        "predicate": predicate,
+        "object": agentmem_calls.object_body(entity, None, value, None, None),
+        "source_kind": "agent_message",
+        "allow_erased": allow_erased,
+    }
+    if cardinality is not None:
+        body["cardinality"] = cardinality
+    if valid_from is not None:
+        body["valid_from"] = valid_from.isoformat()
+    return body
+
+
 class _Tracker:
     def __init__(self) -> None:
         self._runs: dict[str, _RunState] = {}
@@ -187,6 +229,8 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
         try:
             async with client.run(run_id, start_step=step) as run:
                 return await run.send(call)
+        except AgentMemError as exc:
+            raise ToolError(f"{exc.code}: {exc.message}") from exc
         finally:
             await client.close()
 
@@ -205,9 +249,12 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
         text: Annotated[str, Field(description="The user's words or the decision, as a full sentence")],
         ctx: Context,
         author: Annotated[str | None, Field(description="Who said it, when known")] = None,
+        allow_erased: Annotated[
+            bool, Field(description="True only when the user asks to save again something they had erased")
+        ] = False,
     ) -> WriteOut:
         result: WriteResult = await send(
-            ctx, agentmem_calls.ingest(scope(), text, "user_message", author, None, None, True)
+            ctx, agentmem_calls.ingest(scope(), text, "user_message", author, None, None, True, allow_erased)
         )
         return _write(result)
 
@@ -239,13 +286,23 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
     async def memory_forget(
         ctx: Context,
         fact_id: Annotated[UUID | None, Field(description="A fact id from memory_search")] = None,
-        text: Annotated[str | None, Field(description="Exact text to erase everywhere")] = None,
+        text: Annotated[str | None, Field(description="Exact words to erase wherever they appear")] = None,
+        entity: Annotated[
+            str | None, Field(description="The name of a person, place or thing to erase with every fact about it")
+        ] = None,
         reason: str = "",
     ) -> ForgetOut:
-        if (fact_id is None) == (text is None):
-            raise ToolError("give exactly one of fact_id or text")
-        target = "fact" if fact_id is not None else "text"
-        ids = {"fact_id": str(fact_id) if fact_id else None, "text": text}
+        target = _forget_target(fact_id, text, entity)
+        entity_id = None
+        if entity is not None:
+            entity_id = _pick(
+                await send(ctx, agentmem_calls.entities(scope(), entity, agentmem_calls.ENTITY_LOOKUP_LIMIT)), entity
+            )
+        ids = {
+            "fact_id": str(fact_id) if fact_id else None,
+            "text": text,
+            "entity_id": str(entity_id) if entity_id else None,
+        }
         report: EraseReport = await send(ctx, agentmem_calls.erase(scope(), target, ids, reason, preview=False))
         return ForgetOut(
             verified=report.verified,
@@ -288,19 +345,11 @@ def build_server(settings: Settings, http_client: httpx.AsyncClient | None = Non
             str | None, Field(description="one or many; needed the first time a predicate is used")
         ] = None,
         valid_from: Annotated[datetime | None, Field(description="When it became true, with timezone")] = None,
+        allow_erased: Annotated[
+            bool, Field(description="True only when the user asks to save again something they had erased")
+        ] = False,
     ) -> WriteOut:
-        if (entity is None) == (value is None):
-            raise ToolError("give exactly one of entity or value")
-        body: dict[str, Any] = {
-            "subject": subject,
-            "predicate": predicate,
-            "object": agentmem_calls.object_body(entity, None, value, None, None),
-            "source_kind": "agent_message",
-        }
-        if cardinality is not None:
-            body["cardinality"] = cardinality
-        if valid_from is not None:
-            body["valid_from"] = valid_from.isoformat()
+        body = _fact_body(subject, predicate, entity, value, cardinality, valid_from, allow_erased)
         result: WriteResult = await send(ctx, agentmem_calls.remember_fact(scope(), body))
         return _write(result)
 

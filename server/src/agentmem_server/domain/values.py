@@ -46,6 +46,35 @@ def find_folded(haystack: str, needle: str) -> list[tuple[int, int]]:
     return spans
 
 
+UNSPACED_SCRIPTS = ((0x0E00, 0x0EFF), (0x1000, 0x109F), (0x1780, 0x17FF))
+
+
+def joins_words(char: str) -> bool:
+    if not char.isalnum():
+        return False
+    if unicodedata.east_asian_width(char) in {"W", "F"}:
+        return False
+    code = ord(char)
+    return not any(low <= code <= high for low, high in UNSPACED_SCRIPTS)
+
+
+def find_words(haystack: str, needle: str) -> list[tuple[int, int]]:
+    trimmed = needle.strip()
+    spans = find_folded(haystack, trimmed)
+    if not spans:
+        return []
+    opens_word = joins_words(trimmed[0])
+    closes_word = joins_words(trimmed[-1])
+    kept: list[tuple[int, int]] = []
+    for start, end in spans:
+        if opens_word and start > 0 and joins_words(haystack[start - 1]):
+            continue
+        if closes_word and end < len(haystack) and joins_words(haystack[end]):
+            continue
+        kept.append((start, end))
+    return kept
+
+
 def normalize_text(value: str) -> str:
     return " ".join(fold(value).split())
 
@@ -86,7 +115,10 @@ def stable_lock_key(*parts: str) -> int:
 def ensure_aware(value: datetime) -> datetime:
     if value.tzinfo is None:
         raise ValidationFailedError("timestamps must include a timezone offset")
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:
+        raise ValidationFailedError(f"{value.isoformat()} is outside the supported range of dates") from exc
 
 
 def parse_date_value(raw: str) -> date:

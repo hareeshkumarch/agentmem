@@ -70,10 +70,19 @@ def pack(
     counter: TokenCounter,
 ) -> PackedContext:
     chosen: list[FactView] = []
+    seen: set[UUID] = set()
+    bound = counter.count(header)
     for fact in facts:
+        extra = counter.count(lines[fact.id]) + 1
+        if fact.subject.id not in seen:
+            extra += counter.count(f"\n{fact.subject.name}:") + 1
         trial = [*chosen, fact]
-        if counter.count(render(header, trial, lines)) <= budget:
+        if bound + extra <= budget or counter.count(render(header, trial, lines)) <= budget:
             chosen = trial
+            seen.add(fact.subject.id)
+            bound += extra
+    while chosen and counter.count(render(header, chosen, lines)) > budget:
+        chosen.pop()
     text = render(header, chosen, lines) if chosen else ""
     return PackedContext(
         text=text,

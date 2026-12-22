@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import math
-import unicodedata
 from collections.abc import Callable, Mapping, Sequence, Sized
 from datetime import datetime
 from functools import partial
@@ -24,18 +23,11 @@ from agentmem_server.store.vector_index import FACT_VECTORS, IndexShape, estimat
 from agentmem_server.telemetry import tracer
 
 
-def query_terms(text: str) -> list[str]:
-    terms: list[str] = []
-    current: list[str] = []
-    for char in unicodedata.normalize("NFKC", text).lower():
-        if char.isalnum():
-            current.append(char)
-        elif current:
-            terms.append("".join(current))
-            current = []
-    if current:
-        terms.append("".join(current))
-    return list(dict.fromkeys(terms))
+def query_terms(conn: Connection, text: str) -> list[str]:
+    row = conn.execute(
+        "SELECT tsvector_to_array(to_tsvector('simple', normalize(%s, NFKC))) AS terms", (text,)
+    ).fetchone()
+    return list(row["terms"]) if row is not None else []
 
 
 def _vector_ranked(
@@ -326,7 +318,7 @@ def search_facts(
             channel,
             visible,
             clause,
-            query_terms(query),
+            query_terms(channel, query),
             sample=settings.text_sample,
             common_share=settings.text_common_share,
             min_sample=settings.statistics_min_sample,
@@ -354,7 +346,7 @@ def search_facts(
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
     named_entities = named.get("entities", []) if settings.anchor_to_named_entities else []
     return _ranked_hits(
-        conn, visible, clause, query, pool, k, fused, named_entities, settings, reference_time, distinct
+        conn, visible, clause, query, pool, k, fused, named_entities, settings, reference_time, distinct, time.known_at
     )
 
 
@@ -370,6 +362,7 @@ def _ranked_hits(
     settings: RetrievalSettings,
     reference_time: datetime,
     distinct: bool,
+    believed_at: datetime | None,
 ) -> list[SearchHit]:
     fields = fact_store.rank_fields(conn, list(fused))
     bonus: dict[UUID, float] = {}
@@ -406,7 +399,7 @@ def _ranked_hits(
     scored = [(score(fact_id), fact_id) for fact_id in ranked_ids]
     chosen = _distinct(scored, fields) if distinct else scored
     top = chosen[:k]
-    views = {view.id: view for view in fact_store.get_facts(conn, [fact_id for _, fact_id in top])}
+    views = {view.id: view for view in fact_store.get_facts(conn, [fact_id for _, fact_id in top], believed_at)}
     return [
         SearchHit(fact=views[fact_id], score=score, matched_by=fused[fact_id].matched_by, anchored=anchored(fact_id))
         for score, fact_id in top

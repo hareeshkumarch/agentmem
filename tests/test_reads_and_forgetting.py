@@ -312,6 +312,7 @@ def test_search_matches_words_in_any_unicode_form(runtime, project):
     remember(runtime, project, "street", value=unicodedata.normalize("NFD", "Café Müller, Hauptstraße"))
     reads = ReadService(runtime)
     for asked in ["café", unicodedata.normalize("NFD", "MÜLLER"), "hauptstraße", fullwidth("CAFE") + "\u0301"]:
-        assert query_terms(asked)
+        with runtime.db.read(project.id) as conn:
+            assert query_terms(conn, asked)
         hits = reads.search(project, USER, SearchRequest(query=asked), WriteContext()).hits
         assert hits and "text" in hits[0].matched_by, asked

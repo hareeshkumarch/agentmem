@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Response, status
 
-from agentmem_server.api.deps import ProjectDep, ServicesDep
+from agentmem_server.api.deps import MAX_OFFSET, ProjectDep, ServicesDep
 from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.api.schemas import EpisodeBody
@@ -36,7 +36,7 @@ def jobs(
     job_status: Annotated[list[JobStatus] | None, Query(alias="status")] = None,
     run_id: NulFree | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[JobView]:
     return services.jobs.list(project, job_status, run_id, limit, offset)
 

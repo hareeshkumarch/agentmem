@@ -3,12 +3,14 @@ from __future__ import annotations
 import itertools
 from collections.abc import Hashable, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from agentmem_server.domain.enums import Cardinality, EndReason, FactStatus, OperationKind, Polarity
 
 ObjectKey = Hashable
+
+EARLIEST = datetime.min.replace(tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -166,8 +168,17 @@ def resolve(candidate: Candidate, cardinality: Cardinality, current: Sequence[Ex
             return corrected
     if any(ending.object_key == candidate.object_key for ending in endings) and candidate.valid_from is None:
         candidate = replace(candidate, valid_from=candidate.observed_at)
+    if candidate.valid_from is None and _only_later(candidate, live):
+        candidate = replace(candidate, valid_from=candidate.observed_at)
     decision = _resolve_many(candidate, live) if cardinality is Cardinality.MANY else _resolve_one(candidate, live)
     return _bounded_by_endings(decision, candidate.object_key, endings)
+
+
+def _only_later(candidate: Candidate, live: Sequence[ExistingFact]) -> bool:
+    same = [fact for fact in live if fact.object_key == candidate.object_key]
+    if not same or any(covers(fact, candidate.observed_at) for fact in same):
+        return False
+    return all(fact.valid_from is not None and fact.valid_from > candidate.observed_at for fact in same)
 
 
 def _bounded_by_endings(decision: Decision, key: ObjectKey, endings: Sequence[ExistingFact]) -> Decision:
@@ -469,7 +480,7 @@ def _resolve_explicit_correction(
 def _reopened_by_retraction(
     target: ExistingFact, cardinality: Cardinality, kept: Sequence[ExistingFact]
 ) -> tuple[Action, ...]:
-    if target.valid_from is None:
+    if target.valid_from is None and (target.status is not FactStatus.ASSERTED or cardinality is not Cardinality.ONE):
         return ()
     others = [fact for fact in kept if fact.id != target.id]
     asserted = [fact for fact in others if fact.status is FactStatus.ASSERTED]
@@ -506,25 +517,27 @@ def _refill(
     endings: Sequence[ExistingFact],
 ) -> tuple[Action, ...]:
     start = target.valid_from
-    if start is None:
-        return ()
-    before = next(
-        (
-            fact
-            for fact in asserted
-            if fact.valid_to == start and fact.end_reason in {EndReason.SUPERSEDED, EndReason.RESTATED}
-        ),
-        None,
+    floor = start if start is not None else EARLIEST
+    before = (
+        next(
+            (
+                fact
+                for fact in asserted
+                if fact.valid_to == start and fact.end_reason in {EndReason.SUPERSEDED, EndReason.RESTATED}
+            ),
+            None,
+        )
+        if start is not None
+        else None
     )
     held = sorted(
         (
             fact
             for fact in contested
-            if fact.valid_from is not None
-            and fact.valid_from >= start
-            and (target.valid_to is None or fact.valid_from < target.valid_to)
+            if (fact.valid_from is not None and fact.valid_from >= start if start is not None else True)
+            and (target.valid_to is None or fact.valid_from is None or fact.valid_from < target.valid_to)
         ),
-        key=lambda fact: (fact.valid_from, -fact.trust, str(fact.id)),
+        key=lambda fact: (fact.valid_from or EARLIEST, -fact.trust, str(fact.id)),
     )
     chain: list[ExistingFact] = [before] if before is not None else []
     for fact in held:
@@ -536,15 +549,16 @@ def _refill(
     for current, following in itertools.pairwise(chain):
         actions.append(Reopen(current.id, following.valid_from, EndReason.SUPERSEDED))
     last = chain[-1]
+    anchor = last.valid_from or floor
     taken = {fact.id for fact in chain}
     rivals = [fact for fact in asserted if fact.id not in taken]
-    end, reason, demoted = _until_standing(last.trust, last.inferred, rivals, last.valid_from or start)
+    end, reason, demoted = _until_standing(last.trust, last.inferred, rivals, anchor)
     stops = [
         ending.valid_from
         for ending in endings
         if ending.object_key == last.object_key
         and ending.valid_from is not None
-        and ending.valid_from > (last.valid_from or start)
+        and ending.valid_from > anchor
         and (end is None or ending.valid_from < end)
     ]
     if stops:
@@ -598,6 +612,8 @@ def _correction_actions(
 ) -> Decision:
     start = candidate.valid_from if candidate.valid_from is not None else target.valid_from
     end = target.valid_to
+    if start is not None and end is not None and start >= end:
+        raise ResolutionError("the corrected value would start after the fact it corrects had already ended")
     others = [fact for fact in asserted if fact.id != target.id]
     if cardinality is Cardinality.ONE and others:
         if start is not None:

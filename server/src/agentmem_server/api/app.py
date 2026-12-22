@@ -26,7 +26,7 @@ from agentmem_server.api.routes import (
     predicates,
     project,
 )
-from agentmem_server.config import Settings, get_settings
+from agentmem_server.config import Settings, get_settings, unknown_environment
 from agentmem_server.db.pool import Database
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.extraction.factory import build_extractor
@@ -62,6 +62,8 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         active.db.open()
         app.state.services = Services(active)
+        for name in unknown_environment(os.environ):
+            logger.warning("%s is not an agentmem setting and is ignored; check its spelling", name)
         if active.settings.retrieval.vector_index != "none" and active.vector_indexes.status != "ready":
             threading.Thread(
                 target=_build_index_in_background, args=(active,), name="agentmem-vector-index", daemon=True

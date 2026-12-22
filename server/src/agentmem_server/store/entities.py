@@ -13,6 +13,8 @@ from agentmem_server.domain.models import EntityRef, EntityView
 from agentmem_server.domain.values import normalize_text, number_tokens, stable_lock_key
 from agentmem_server.store.vector_index import ENTITY_VECTORS, IndexShape, estimated_rows
 
+SHORT_ALIAS_TRIGRAMS = 4
+
 
 @dataclass(frozen=True)
 class EntityMatch:
@@ -430,14 +432,16 @@ def entities_named_in(
         return []
     rows = conn.execute(
         "WITH shared AS MATERIALIZED ("
-        " SELECT t.entity_id, t.alias_norm FROM entity_alias_trigrams t"
+        " SELECT t.entity_id, t.alias_norm, t.trigrams FROM entity_alias_trigrams t"
         " WHERE t.trigram = ANY(show_trgm(%(text)s)) AND t.scope_id = ANY(%(visible)s)"
         " GROUP BY t.entity_id, t.alias_norm, t.trigrams"
         " HAVING count(*)::real / t.trigrams::real >= %(threshold)s)"
         " SELECT s.entity_id, s.alias_norm FROM shared s"
-        " WHERE word_similarity(s.alias_norm, %(text)s) >= %(threshold)s"
+        " WHERE CASE WHEN s.trigrams <= %(short)s"
+        " THEN strict_word_similarity(s.alias_norm, %(text)s) ELSE word_similarity(s.alias_norm, %(text)s) END"
+        " >= %(threshold)s"
         " AND (SELECT e.merged_into IS NULL FROM entities e WHERE e.id = s.entity_id)",
-        {"text": normalized, "visible": list(visible), "threshold": threshold},
+        {"text": normalized, "visible": list(visible), "threshold": threshold, "short": SHORT_ALIAS_TRIGRAMS},
     ).fetchall()
     mentioned = set(number_tokens(normalized))
     named = [

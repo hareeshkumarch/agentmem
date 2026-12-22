@@ -230,7 +230,7 @@ class InspectService:
         views: list[ReadView] = []
         for row in rows:
             ids: list[UUID] = list(row["returned_fact_ids"])
-            found = fact_store.get_facts(conn, ids)
+            found = fact_store.get_facts(conn, ids, row["at"])
             present = {fact.id for fact in found}
             views.append(
                 ReadView(

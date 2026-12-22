@@ -42,15 +42,33 @@ def _run_headers(run_id: str | None, step: int | None, parent_run_id: str | None
     return headers
 
 
+def error_info(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    error = body.get("error") if isinstance(body, dict) else None
+    return error if isinstance(error, dict) else {}
+
+
 def _decode(call: Call, response: httpx.Response) -> Any:
     if response.status_code >= 400:
-        try:
-            error = response.json().get("error") or {}
-            code, message = str(error.get("code", "http_error")), str(error.get("message", response.text))
-        except ValueError:
-            code, message = "http_error", response.text
-        raise AgentMemError(response.status_code, code, message or response.text)
-    payload = response.json()
+        error = error_info(response)
+        details = error.get("details")
+        retryable = error.get("retryable")
+        raise AgentMemError(
+            response.status_code,
+            str(error.get("code") or "http_error"),
+            str(error.get("message") or response.text or response.reason_phrase),
+            details if isinstance(details, list) else None,
+            retryable if isinstance(retryable, bool) else None,
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise AgentMemError(
+            response.status_code, "invalid_response", "the server's response is not JSON; check the URL"
+        ) from exc
     if call.model is None:
         return payload
     if call.many:
@@ -79,7 +97,7 @@ def _fact_body(
     for key, item in options.items():
         if item is None:
             continue
-        body[key] = item.isoformat() if isinstance(item, datetime) else item
+        body[key] = calls.jsonable(item)
     return body
 
 
@@ -138,6 +156,8 @@ class _Operations(ABC):
         return result
 
     def wait_for_job(self, job_id: UUID, *, timeout: float = 60.0, poll: float = 0.5) -> models.Job:
+        if poll <= 0:
+            raise ValueError("poll must be positive")
         deadline = time.monotonic() + timeout
         while True:
             current = self.job(job_id)
@@ -234,12 +254,7 @@ class _Operations(ABC):
         valid_from: datetime | None = None,
         source_text: str | None = None,
     ) -> models.WriteResult:
-        body: dict[str, Any] = {"object": calls.object_body(entity, entity_id, value, value_type, None)}
-        for key, item in (("statement", statement), ("source_text", source_text)):
-            if item is not None:
-                body[key] = item
-        if valid_from is not None:
-            body["valid_from"] = valid_from.isoformat()
+        body = calls.correction_body(entity, entity_id, value, value_type, statement, valid_from, source_text)
         result: models.WriteResult = self._execute(calls.correct(self._scope, fact_id, body))
         return result
 
@@ -360,7 +375,7 @@ class _Operations(ABC):
             raise ValueError("pass exactly one of fact_id, entity, entity_id, episode_id, text or everything=True")
         target = chosen[0]
         if target == "entity" and entity_id is None and entity is not None:
-            found: list[models.Entity] = self._execute(calls.entities(self._scope, entity, 50))
+            found: list[models.Entity] = self._execute(calls.entities(self._scope, entity, calls.ENTITY_LOOKUP_LIMIT))
             entity_id = calls.pick_entity(found, entity).id
         ids = {
             "fact_id": str(fact_id) if fact_id else None,
@@ -432,7 +447,7 @@ class Memory(_Operations):
         agent: str | None = None,
         session: str | None = None,
         actor: str | None = None,
-        timeout: float = 30.0,
+        timeout: float = 120.0,
         retry: RetryPolicy | None = None,
         http_client: httpx.Client | None = None,
     ) -> None:

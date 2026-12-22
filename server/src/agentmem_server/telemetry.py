@@ -68,7 +68,9 @@ def configure(settings: TelemetrySettings) -> Callable[[], None]:
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SpanExporter
     except ImportError as exc:
-        raise RuntimeError("AGENTMEM_TELEMETRY_EXPORTER needs the otel extra: install agentmem-store-server[otel]") from exc
+        raise RuntimeError(
+            "AGENTMEM_TELEMETRY_EXPORTER needs the otel extra: install agentmem-store-server[otel]"
+        ) from exc
     exporter: SpanExporter
     if settings.exporter == "otlp":
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter

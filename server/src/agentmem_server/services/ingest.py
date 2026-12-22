@@ -107,8 +107,12 @@ def parse_valid_from(raw: str | None, precision: TimePrecision) -> tuple[datetim
         return None, TimePrecision.UNKNOWN, f"valid_from {raw!r} is not ISO 8601, stored without a start time"
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=UTC)
+    try:
+        moment = parsed.astimezone(UTC)
+    except OverflowError:
+        return None, TimePrecision.UNKNOWN, f"valid_from {raw!r} is outside the supported dates, stored without a start"
     return (
-        parsed.astimezone(UTC),
+        moment,
         precision if precision is not TimePrecision.UNKNOWN else TimePrecision.EXACT,
         None,
     )

@@ -52,9 +52,16 @@ class NewFact:
     end_reason: EndReason | None = None
 
 
-def display_status(status: FactStatus, end_reason: EndReason | None) -> DisplayStatus:
+def display_status(
+    status: FactStatus,
+    end_reason: EndReason | None,
+    superseded_at: datetime | None = None,
+    believed_at: datetime | None = None,
+) -> DisplayStatus:
     if status is FactStatus.RETRACTED:
         return DisplayStatus.RETRACTED
+    if superseded_at is not None and (believed_at is None or superseded_at <= believed_at):
+        return DisplayStatus.SUPERSEDED
     if status is FactStatus.CONTESTED:
         return DisplayStatus.CONTESTED
     if status is FactStatus.ENDED:
@@ -68,7 +75,7 @@ def display_status(status: FactStatus, end_reason: EndReason | None) -> DisplayS
     return DisplayStatus.ACTIVE
 
 
-def fact_from_row(row: dict[str, Any]) -> FactView:
+def fact_from_row(row: dict[str, Any], believed_at: datetime | None = None) -> FactView:
     value_type = ValueType(row["value_type"])
     status = FactStatus(row["status"])
     end_reason = EndReason(row["end_reason"]) if row["end_reason"] is not None else None
@@ -94,7 +101,7 @@ def fact_from_row(row: dict[str, Any]) -> FactView:
         trust=int(row["trust"]),
         status=status,
         end_reason=end_reason,
-        display_status=display_status(status, end_reason),
+        display_status=display_status(status, end_reason, row["superseded_at"], believed_at),
         valid_from=row["valid_from"],
         valid_to=row["valid_to"],
         valid_from_precision=TimePrecision(row["valid_from_precision"]),
@@ -133,6 +140,13 @@ def time_clause(time: TimeFilter, alias: str = "f") -> tuple[str, list[Any]]:
     return " AND ".join(clauses), params
 
 
+MERGED_CHAIN = (
+    "ARRAY(WITH RECURSIVE chain (id, merged_into) AS ("
+    "SELECT id, merged_into FROM entities WHERE id = ANY(%s) "
+    "UNION SELECT e.id, e.merged_into FROM entities e JOIN chain c ON e.id = c.merged_into) SELECT id FROM chain)"
+)
+
+
 @dataclass(frozen=True)
 class Clause:
     where: str
@@ -148,7 +162,7 @@ def fact_clause(
         parts.append(f"{alias}.predicate = ANY(%s)")
         params.append(list(predicates))
     if filters is not None and filters.entity_ids:
-        parts.append(f"({alias}.subject_id = ANY(%s) OR {alias}.object_entity_id = ANY(%s))")
+        parts.append(f"({alias}.subject_id = ANY({MERGED_CHAIN}) OR {alias}.object_entity_id = ANY({MERGED_CHAIN}))")
         params.extend([list(filters.entity_ids), list(filters.entity_ids)])
     if filters is not None and filters.statuses:
         parts.append(f"{alias}.status = ANY(%s::fact_status[])")
@@ -331,11 +345,11 @@ def rank_fields(conn: Connection, fact_ids: Sequence[UUID]) -> dict[UUID, RankFi
     return fields
 
 
-def get_facts(conn: Connection, fact_ids: Sequence[UUID]) -> list[FactView]:
+def get_facts(conn: Connection, fact_ids: Sequence[UUID], believed_at: datetime | None = None) -> list[FactView]:
     if not fact_ids:
         return []
     rows = conn.execute(f"{FACT_SELECT} WHERE f.id = ANY(%s)", (list(fact_ids),)).fetchall()
-    by_id = {row["id"]: fact_from_row(row) for row in rows}
+    by_id = {row["id"]: fact_from_row(row, believed_at) for row in rows}
     return [by_id[fact_id] for fact_id in fact_ids if fact_id in by_id]
 
 
@@ -374,8 +388,8 @@ def query_facts(
     sql = f"{FACT_SELECT} WHERE f.scope_id = ANY(%s) AND {where}"
     args: list[Any] = [list(visible), *params]
     if entity_id is not None:
-        sql += " AND (f.subject_id = %s OR f.object_entity_id = %s)"
-        args.extend([entity_id, entity_id])
+        sql += f" AND (f.subject_id = ANY({MERGED_CHAIN}) OR f.object_entity_id = ANY({MERGED_CHAIN}))"
+        args.extend([[entity_id], [entity_id]])
     if predicate is not None:
         sql += " AND f.predicate = %s"
         args.append(predicate)
@@ -384,7 +398,7 @@ def query_facts(
         args.append([status.value for status in statuses])
     sql += " ORDER BY s.name, f.predicate, f.valid_from NULLS FIRST, f.id LIMIT %s OFFSET %s"
     args.extend([limit, offset])
-    return [fact_from_row(row) for row in conn.execute(sql, args).fetchall()]
+    return [fact_from_row(row, time.known_at) for row in conn.execute(sql, args).fetchall()]
 
 
 def fact_sources(conn: Connection, fact_id: UUID) -> list[SourceView]:

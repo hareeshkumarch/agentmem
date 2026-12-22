@@ -12,8 +12,8 @@ function bounds(facts: Fact[], now: number): [number, number] {
       if (value) times.push(new Date(value).getTime());
     }
   }
-  const low = Math.min(...times);
-  const high = Math.max(...times);
+  const low = times.reduce((least, value) => Math.min(least, value), now);
+  const high = times.reduce((most, value) => Math.max(most, value), now);
   const pad = Math.max((high - low) * 0.04, 60_000);
   return [low - pad, high + pad];
 }

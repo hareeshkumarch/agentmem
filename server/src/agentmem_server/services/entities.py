@@ -33,7 +33,7 @@ from agentmem_server.store.entities import (
     store_embedding,
 )
 from agentmem_server.store.log import WriteContext, record_operation
-from agentmem_server.store.scopes import Project, resolve_visible
+from agentmem_server.store.scopes import Project, resolve_visible, visible_scope_ids
 
 
 def _merge_conflicts(conn: Connection, source_id: UUID, target_id: UUID) -> list[str]:
@@ -88,6 +88,12 @@ class EntityService:
                 visible = resolve_visible(conn, project, scope, create=False)
                 source = get_entity(conn, source_id, visible)
                 target = get_entity(conn, target_id, visible)
+                source_scope = _refuse_wider(conn, visible, source_id, source.name)
+                if _scope_of(conn, target_id) not in visible_scope_ids(conn, source_scope):
+                    raise ConflictError(
+                        f"{target.name} is not visible where {source.name} is used; "
+                        f"merge {target.name} into {source.name} instead"
+                    )
                 subject_lineages = [
                     row["lineage_id"]
                     for row in conn.execute(
@@ -234,6 +240,7 @@ class EntityService:
         with self._rt.db.transaction(project.id, exclusive=True) as conn:
             visible = resolve_visible(conn, project, edit.scope, create=False)
             before = entity_view(conn, entity_id, visible)
+            _refuse_wider(conn, visible, entity_id, before.name)
             if name is not None:
                 _refuse_taken(conn, visible, name, entity_id)
             new_name = name if name is not None else before.name
@@ -266,6 +273,7 @@ class EntityService:
         with self._rt.db.transaction(project.id, exclusive=True) as conn:
             visible = resolve_visible(conn, project, edit.scope, create=False)
             before = entity_view(conn, entity_id, visible)
+            _refuse_wider(conn, visible, entity_id, before.name)
             if normalize_text(alias) in {normalize_text(item) for item in before.aliases}:
                 return ctx.finish(conn, EntityChange(operation_id=None, entity=before))
             _refuse_taken(conn, visible, alias, entity_id)
@@ -288,6 +296,7 @@ class EntityService:
         with self._rt.db.transaction(project.id, exclusive=True) as conn:
             visible = resolve_visible(conn, project, edit.scope, create=False)
             before = entity_view(conn, entity_id, visible)
+            _refuse_wider(conn, visible, entity_id, before.name)
             if normalize_text(alias) == normalize_text(before.name):
                 raise ValidationFailedError("an entity's own name stays one of its aliases; rename it first")
             removed = remove_alias(conn, entity_id, alias)
@@ -352,6 +361,23 @@ class EntityService:
             mentioned_in=[fact for fact in shown if fact.subject.id != survivor.id],
             more=len(facts) > limit,
         )
+
+
+def _scope_of(conn: Connection, entity_id: UUID) -> UUID:
+    row = conn.execute("SELECT scope_id FROM entities WHERE id = %s", (entity_id,)).fetchone()
+    if row is None:
+        raise NotFoundError("entity not found in this scope")
+    scope_id: UUID = row["scope_id"]
+    return scope_id
+
+
+def _refuse_wider(conn: Connection, visible: list[UUID], entity_id: UUID, name: str) -> UUID:
+    scope_id = _scope_of(conn, entity_id)
+    if scope_id != visible[0]:
+        raise ConflictError(
+            f"{name} belongs to a wider scope that other users and agents share; change it from that scope"
+        )
+    return scope_id
 
 
 def _clean_alias(alias: str) -> str:

@@ -19,7 +19,7 @@ from agentmem_server.domain.erasure import (
     ProbeResult,
     ProbeSeverity,
 )
-from agentmem_server.domain.errors import NotFoundError, ValidationFailedError
+from agentmem_server.domain.errors import ConflictError, NotFoundError, ValidationFailedError
 from agentmem_server.domain.fingerprints import (
     FenceKind,
     claim_fingerprint,
@@ -28,7 +28,7 @@ from agentmem_server.domain.fingerprints import (
     statement_fingerprint,
 )
 from agentmem_server.domain.models import ScopeRef
-from agentmem_server.domain.values import content_hash, display_value, find_folded, normalize_text
+from agentmem_server.domain.values import content_hash, display_value, find_words
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.fences import add_fences
 from agentmem_server.store.log import WriteContext, record_operation
@@ -67,6 +67,9 @@ def _folded(expression: str) -> str:
     return f'normalize(upper(normalize({expression}, NFKC) COLLATE "und-x-icu"), NFKC)'
 
 
+FACT_VALUE = "coalesce(object_value #>> '{}', '')"
+
+
 def _contains(column: str) -> str:
     return f"strpos({_folded(column)}, {_folded('%s::text')}) > 0"
 
@@ -103,7 +106,7 @@ class EraseService:
 
     @traced("agentmem.erase")
     def erase(self, project: Project, scope: ScopeRef, request: EraseRequest, ctx: WriteContext) -> EraseReport:
-        with self._rt.db.transaction(project.id) as conn:
+        with self._rt.db.transaction(project.id, exclusive=True) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (hash_lock(project.id),))
             plan = self._plan(conn, project, scope, request)
             deleted, redacted, erasure_id, erased_ids = self._execute(conn, project, request, plan, ctx)
@@ -180,7 +183,24 @@ class EraseService:
                 raise ValidationFailedError(f"text erase needs at least {min_len} characters")
             self._plan_text(conn, plan, subtree, text)
         self._cascade(conn, plan)
+        self._refuse_hidden(conn, plan)
         return plan
+
+    def _refuse_hidden(self, conn: Connection, plan: ErasePlan) -> None:
+        if not plan.fact_ids:
+            return
+        hidden = int(
+            fetch_one(
+                conn,
+                "SELECT count(*) AS n FROM facts WHERE id = ANY(%s) AND NOT (scope_id = ANY(%s))",
+                (list(plan.fact_ids), plan.read_scopes),
+            )["n"]
+        )
+        if hidden:
+            raise ConflictError(
+                f"this erase would also remove {hidden} fact(s) in scopes this caller cannot see; "
+                "erase from a scope that covers them, such as the project scope"
+            )
 
     def _plan_scope(
         self, conn: Connection, plan: ErasePlan, project: Project, scope_id: UUID, subtree: list[UUID]
@@ -204,19 +224,19 @@ class EraseService:
         plan.fact_ids.update(
             row["id"]
             for row in conn.execute(
-                "SELECT id FROM facts WHERE scope_id = ANY(%s) AND ("
-                + _contains("statement")
-                + " OR "
-                + _contains("coalesce(object_value #>> '{}', '')")
-                + ")",
+                "SELECT id, statement, coalesce(object_value #>> '{}', '') AS value FROM facts "
+                "WHERE scope_id = ANY(%s) AND (" + _contains("statement") + " OR " + _contains(FACT_VALUE) + ")",
                 (subtree, text, text),
             ).fetchall()
+            if find_words(row["statement"], text) or find_words(row["value"], text)
         )
         for row in conn.execute(
-            "SELECT DISTINCT e.id FROM entities e JOIN entity_aliases a ON a.entity_id = e.id "
-            "WHERE e.scope_id = ANY(%s) AND strpos(a.alias_norm, %s) > 0",
-            (subtree, normalize_text(text)),
+            "SELECT DISTINCT e.id, a.alias FROM entities e JOIN entity_aliases a ON a.entity_id = e.id "
+            "WHERE e.scope_id = ANY(%s) AND " + _contains("a.alias"),
+            (subtree, text),
         ).fetchall():
+            if not find_words(row["alias"], text):
+                continue
             plan.entity_ids.add(row["id"])
             plan.target_entity_ids.add(row["id"])
         if plan.entity_ids:
@@ -231,7 +251,7 @@ class EraseService:
             "SELECT id, content FROM episodes WHERE scope_id = ANY(%s) AND " + _contains("content"),
             (subtree, text),
         ).fetchall():
-            spans = find_folded(row["content"], text)
+            spans = find_words(row["content"], text)
             if spans:
                 plan.redactions.setdefault(row["id"], []).extend(spans)
 
@@ -392,9 +412,11 @@ class EraseService:
             found.update(
                 row["id"]
                 for row in conn.execute(
-                    "SELECT id FROM reads WHERE project_id = %s AND scope_id = ANY(%s) AND " + _contains("query"),
+                    "SELECT id, query FROM reads WHERE project_id = %s AND scope_id = ANY(%s) AND "
+                    + _contains("query"),
                     (project.id, plan.read_scopes, text),
                 ).fetchall()
+                if find_words(row["query"], text)
             )
         return list(found)
 
@@ -486,7 +508,7 @@ class EraseService:
             row = fetch_one(conn, "SELECT query FROM reads WHERE id = %s FOR UPDATE", (read_id,))
             query = row["query"]
             for probe in plan.probes:
-                query = redact(query, find_folded(query, probe.text), fill)
+                query = redact(query, find_words(query, probe.text), fill)
             conn.execute(
                 "UPDATE reads SET query = %s, returned_fact_ids = ARRAY(SELECT unnest(returned_fact_ids) "
                 "EXCEPT SELECT unnest(%s::uuid[])) WHERE id = %s",
@@ -623,34 +645,36 @@ class EraseService:
         model = self._rt.embedder.model_id
         for probe in plan.probes:
             hits = {
-                "facts": _probe_count(
+                "facts": _word_hits(
                     conn,
-                    "SELECT count(*) AS n FROM facts WHERE scope_id = ANY(%s) AND ("
-                    + _contains("statement")
-                    + " OR "
-                    + _contains("coalesce(object_value #>> '{}', '')")
-                    + ")",
+                    "SELECT statement AS a, coalesce(object_value #>> '{}', '') AS b FROM facts "
+                    "WHERE scope_id = ANY(%s) AND (" + _contains("statement") + " OR " + _contains(FACT_VALUE) + ")",
                     (surviving_scopes, probe.text, probe.text),
+                    probe.text,
                 ),
-                "entities": _probe_count(
+                "entities": _word_hits(
                     conn,
-                    "SELECT count(*) AS n FROM entity_aliases WHERE scope_id = ANY(%s) AND strpos(alias_norm, %s) > 0",
-                    (surviving_scopes, normalize_text(probe.text)),
-                ),
-                "episodes": _probe_count(
-                    conn,
-                    "SELECT count(*) AS n FROM episodes WHERE scope_id = ANY(%s) AND " + _contains("content"),
+                    "SELECT alias AS a FROM entity_aliases WHERE scope_id = ANY(%s) AND " + _contains("alias"),
                     (surviving_scopes, probe.text),
+                    probe.text,
                 ),
-                "reads": _probe_count(
+                "episodes": _word_hits(
                     conn,
-                    "SELECT count(*) AS n FROM reads WHERE project_id = %s AND " + _contains("query"),
-                    (project.id, probe.text),
+                    "SELECT content AS a FROM episodes WHERE scope_id = ANY(%s) AND " + _contains("content"),
+                    (surviving_scopes, probe.text),
+                    probe.text,
                 ),
-                "operations": _probe_count(
+                "reads": _word_hits(
                     conn,
-                    "SELECT count(*) AS n FROM operations WHERE project_id = %s AND " + _contains("payload::text"),
+                    "SELECT query AS a FROM reads WHERE project_id = %s AND " + _contains("query"),
                     (project.id, probe.text),
+                    probe.text,
+                ),
+                "operations": _word_hits(
+                    conn,
+                    "SELECT payload::text AS a FROM operations WHERE project_id = %s AND " + _contains("payload::text"),
+                    (project.id, probe.text),
+                    probe.text,
                 ),
             }
             vector_hits = 0
@@ -715,6 +739,12 @@ def _count(conn: Connection, query: str, ids: set[UUID]) -> int:
 
 def _probe_count(conn: Connection, query: str, params: tuple[Any, ...]) -> int:
     return int(fetch_one(conn, query, params)["n"])
+
+
+def _word_hits(conn: Connection, query: str, params: tuple[Any, ...], text: str) -> int:
+    return sum(
+        1 for row in conn.execute(query, params).fetchall() if any(find_words(value, text) for value in row.values())
+    )
 
 
 def hash_lock(project_id: UUID) -> int:

@@ -77,24 +77,49 @@ def get_project(services: ServicesDep, authorization: Annotated[str | None, Head
 ProjectDep = Annotated[Project, Depends(get_project)]
 
 
+MAX_STEP = 2**31 - 1
+MAX_OFFSET = 2**31 - 1
+MAX_HEADER_TEXT = 200
+
+
+def _header_text(name: str, value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    clean = value.strip()
+    if len(clean) > MAX_HEADER_TEXT:
+        raise ValidationFailedError(f"{name} can hold at most {MAX_HEADER_TEXT} characters")
+    if "\x00" in clean:
+        raise ValidationFailedError(f"{name} cannot contain NUL characters")
+    return clean
+
+
+def _step(value: str | None) -> int | None:
+    if value is None:
+        return None
+    digits = value.strip()
+    if not digits or not digits.isascii() or not digits.isdigit():
+        raise ValidationFailedError("X-Agentmem-Step must be a whole number from 0 up")
+    step = int(digits)
+    if step > MAX_STEP:
+        raise ValidationFailedError(f"X-Agentmem-Step can be at most {MAX_STEP}")
+    return step
+
+
 def get_context(
     x_agentmem_run: Annotated[str | None, Header()] = None,
     x_agentmem_step: Annotated[str | None, Header()] = None,
     x_agentmem_actor: Annotated[str | None, Header()] = None,
-    x_agentmem_parent_run: Annotated[str | None, Header(max_length=200)] = None,
+    x_agentmem_parent_run: Annotated[str | None, Header()] = None,
 ) -> WriteContext:
-    step: int | None = None
-    if x_agentmem_step is not None:
-        try:
-            step = int(x_agentmem_step)
-        except ValueError as exc:
-            raise ValidationFailedError("X-Agentmem-Step must be an integer") from exc
-        if step < 0:
-            raise ValidationFailedError("X-Agentmem-Step cannot be negative")
-    run = x_agentmem_run.strip() if x_agentmem_run else None
-    actor = x_agentmem_actor.strip() if x_agentmem_actor and x_agentmem_actor.strip() else "api"
-    parent = x_agentmem_parent_run.strip() if x_agentmem_parent_run else None
-    return WriteContext(actor=actor, run_id=run or None, step=step, parent_run_id=parent or None)
+    step = _step(x_agentmem_step)
+    run = _header_text("X-Agentmem-Run", x_agentmem_run)
+    actor = _header_text("X-Agentmem-Actor", x_agentmem_actor) or "api"
+    parent = _header_text("X-Agentmem-Parent-Run", x_agentmem_parent_run)
+    if parent is not None and run is None:
+        raise ValidationFailedError("a parent run needs a run id too")
+    if parent is not None and parent == run:
+        raise ValidationFailedError("a run cannot be its own parent")
+    return WriteContext(actor=actor, run_id=run, step=step, parent_run_id=parent)
 
 
 ContextDep = Annotated[WriteContext, Depends(get_context)]

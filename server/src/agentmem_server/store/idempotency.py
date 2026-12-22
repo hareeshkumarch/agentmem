@@ -11,6 +11,8 @@ from pydantic import BaseModel
 from agentmem_server.db.pool import Connection
 from agentmem_server.domain.errors import ValidationFailedError
 
+JOB_KEY_PREFIX = "agentmem-job:"
+
 
 @dataclass(frozen=True)
 class IdempotencyClaim:

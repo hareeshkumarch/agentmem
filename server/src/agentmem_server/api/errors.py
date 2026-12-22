@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from agentmem_server.domain.errors import AgentMemError, RateLimitedError, ValidationFailedError
+from agentmem_server.domain.errors import AgentMemError, ProviderError, RateLimitedError, ValidationFailedError
 from agentmem_server.domain.models import Model
 
 logger = logging.getLogger("agentmem")
@@ -26,6 +26,7 @@ class ErrorInfo(Model):
     code: str
     message: str
     details: list[ErrorDetail] | None = None
+    retryable: bool | None = None
 
 
 class ErrorResponse(Model):
@@ -48,8 +49,10 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _body(code: str, message: str, details: list[ErrorDetail] | None = None) -> dict[str, Any]:
-    return ErrorResponse(error=ErrorInfo(code=code, message=message, details=details)).model_dump(
+def _body(
+    code: str, message: str, details: list[ErrorDetail] | None = None, retryable: bool | None = None
+) -> dict[str, Any]:
+    return ErrorResponse(error=ErrorInfo(code=code, message=message, details=details, retryable=retryable)).model_dump(
         mode="json", exclude_none=True
     )
 
@@ -68,7 +71,10 @@ def install_error_handlers(app: FastAPI) -> None:
         if exc.status_code >= 500:
             logger.warning("request to %s failed: %s", request.url.path, exc.code)
         headers = {"Retry-After": str(math.ceil(exc.retry_after))} if isinstance(exc, RateLimitedError) else None
-        return JSONResponse(status_code=exc.status_code, content=_body(exc.code, str(exc)), headers=headers)
+        retryable = exc.retryable if isinstance(exc, ProviderError) else None
+        return JSONResponse(
+            status_code=exc.status_code, content=_body(exc.code, str(exc), retryable=retryable), headers=headers
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:

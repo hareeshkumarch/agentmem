@@ -20,7 +20,8 @@ class AnthropicExtractor:
             import anthropic
         except ImportError as exc:
             raise ProviderNotConfiguredError(
-                "the anthropic extraction provider needs the 'anthropic' extra: pip install agentmem-store-server[anthropic]"
+                "the anthropic extraction provider needs the 'anthropic' extra: "
+                "pip install agentmem-store-server[anthropic]"
             ) from exc
         if not settings.model:
             raise ProviderNotConfiguredError("AGENTMEM_EXTRACTION_MODEL is required")

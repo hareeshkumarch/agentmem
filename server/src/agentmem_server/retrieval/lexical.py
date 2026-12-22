@@ -87,12 +87,14 @@ def _scored(
     scoring: Sequence[TermStats],
     per_term: int,
     limit: int,
+    known: Sequence[UUID] = (),
 ) -> list[UUID]:
     rows = conn.execute(
         "WITH candidates AS ("
-        " SELECT DISTINCT c.id FROM unnest(%s::text[]) AS s (term) CROSS JOIN LATERAL ("
+        " SELECT c.id FROM unnest(%s::text[]) AS s (term) CROSS JOIN LATERAL ("
         "  SELECT f.id FROM fact_terms ft JOIN facts f ON f.id = ft.fact_id"
-        f"  WHERE ft.term = s.term AND ft.scope_id = ANY(%s) AND {clause.where} LIMIT %s) c)"
+        f"  WHERE ft.term = s.term AND ft.scope_id = ANY(%s) AND {clause.where} LIMIT %s) c"
+        " UNION SELECT unnest(%s::uuid[]))"
         " SELECT c.id, scored.score FROM candidates c CROSS JOIN LATERAL ("
         "  SELECT sum(w.weight) AS score FROM unnest(%s::text[], %s::float8[]) AS w (term, weight)"
         "  WHERE EXISTS (SELECT 1 FROM fact_terms ft WHERE ft.fact_id = c.id AND ft.term = w.term)) scored"
@@ -102,6 +104,7 @@ def _scored(
             list(visible),
             *clause.params,
             per_term,
+            list(known),
             [stats.term for stats in scoring],
             [stats.weight for stats in scoring],
             limit,
@@ -118,7 +121,7 @@ def _all_of(
         "SELECT f.id FROM fact_terms ft JOIN facts f ON f.id = ft.fact_id"
         f" WHERE ft.term = %s AND ft.scope_id = ANY(%s) AND {clause.where}"
         " AND (SELECT count(*) FROM fact_terms o WHERE o.fact_id = ft.fact_id AND o.term = ANY(%s)) = %s"
-        " LIMIT %s",
+        " ORDER BY ft.fact_id LIMIT %s",
         [rarest.term, list(visible), *clause.params, [stats.term for stats in others], len(others), limit],
     ).fetchall()
     return [row["id"] for row in rows]
@@ -137,8 +140,10 @@ def text_ranked(
     limit: int,
 ) -> TextMatch:
     found = query_terms_in(conn, visible, terms, sample, common_share, min_sample)
-    if found.informative:
-        ranked = _scored(conn, visible, clause, found.informative, found.terms, per_term, limit)
+    informative = found.informative
+    if informative:
+        together = _all_of(conn, visible, clause, informative, limit) if len(informative) > 1 else []
+        ranked = _scored(conn, visible, clause, informative, found.terms, per_term, limit, together)
         if ranked:
             return TextMatch(ranked, grounded=True)
     common = found.common

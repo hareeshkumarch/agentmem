@@ -47,6 +47,9 @@ class OpenAICompatibleEmbedder:
         except (httpx.HTTPError, ValidationError, ValueError) as exc:
             raise ProviderError(f"embedding request failed: {exc}") from exc
         ordered = sorted(parsed.data, key=lambda item: item.index)
-        if len(ordered) != len(texts):
-            raise ProviderError("embedding response size does not match the request")
+        if [item.index for item in ordered] != list(range(len(texts))):
+            raise ProviderError("embedding response does not hold exactly one vector per input", retryable=False)
+        lengths = {len(item.embedding) for item in ordered}
+        if len(lengths) != 1 or (self._dimensions and lengths != {self._dimensions}):
+            raise ProviderError(f"embedding response has unexpected vector lengths {sorted(lengths)}", retryable=False)
         return [l2_normalize(item.embedding) for item in ordered]

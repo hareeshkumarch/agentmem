@@ -171,18 +171,20 @@ def request_cancel(conn: Connection, project_id: UUID, job_id: UUID) -> JobView:
         "UPDATE jobs SET cancel_requested = true, updated_at = clock_timestamp(), "
         "status = CASE WHEN status = 'queued' THEN 'cancelled'::job_status ELSE status END, "
         "finished_at = CASE WHEN status = 'queued' THEN clock_timestamp() ELSE finished_at END "
-        f"WHERE id = %s AND project_id = %s RETURNING {_COLUMNS}",
+        f"WHERE id = %s AND project_id = %s AND status IN ('queued', 'running') RETURNING {_COLUMNS}",
         (job_id, project_id),
     ).fetchone()
     if row is None:
-        raise NotFoundError("job not found")
+        finished = get_job(conn, project_id, job_id)
+        raise ConflictError(f"the job is already {finished.status.value} and can no longer be cancelled")
     return _view(row)
 
 
 def retry(conn: Connection, project_id: UUID, job_id: UUID) -> JobView:
     row = conn.execute(
         "UPDATE jobs SET status = 'queued', attempts = 0, run_after = clock_timestamp(), cancel_requested = false, "
-        "finished_at = NULL, lease_until = NULL, worker = NULL, updated_at = clock_timestamp() "
+        "finished_at = NULL, lease_until = NULL, worker = NULL, error_code = NULL, error = NULL, result = NULL, "
+        "updated_at = clock_timestamp() "
         f"WHERE id = %s AND project_id = %s AND status IN ('failed', 'dead', 'cancelled') RETURNING {_COLUMNS}",
         (job_id, project_id),
     ).fetchone()

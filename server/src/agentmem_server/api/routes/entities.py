@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Response
 
-from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep, TimeQueryDep
+from agentmem_server.api.deps import MAX_OFFSET, ProjectDep, ScopeQueryDep, ServicesDep, TimeQueryDep
 from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.api.schemas import MergeBody
@@ -33,7 +33,7 @@ def entities(
     scope: ScopeQueryDep,
     q: NulFree | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    offset: Annotated[int, Query(ge=0, le=MAX_OFFSET)] = 0,
 ) -> list[EntityView]:
     return services.browse.entities(project, scope, q, limit, offset)
 

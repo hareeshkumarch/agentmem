@@ -7,6 +7,7 @@ from typing import Any
 from agentmem_server.config import Settings
 from agentmem_server.db.pool import Database
 from agentmem_server.domain.enums import EpisodeKind
+from agentmem_server.domain.errors import ProviderError
 from agentmem_server.embeddings.base import Embedder
 from agentmem_server.extraction.base import Extractor
 from agentmem_server.retrieval.tokens import TokenCounter
@@ -22,6 +23,7 @@ class Runtime:
     extractor: Extractor | None
     counter: TokenCounter
     vector_indexes: VectorIndexes = field(default_factory=VectorIndexes)
+    stored_lengths: dict[str, int | None] = field(default_factory=dict)
 
     @property
     def entity_thresholds(self) -> EntityThresholds:
@@ -62,7 +64,36 @@ class Runtime:
         vectors = self.embedder.embed(unique)
         if len(vectors) != len(unique):
             raise RuntimeError("embedding provider returned the wrong number of vectors")
+        lengths = {len(vector) for vector in vectors}
+        if len(lengths) > 1:
+            raise ProviderError(f"embedding provider returned vectors of different lengths {sorted(lengths)}")
+        if lengths:
+            self._check_length(lengths.pop())
         return dict(zip(unique, vectors, strict=True))
+
+    def stored_length(self) -> int | None:
+        model = self.embedder.model_id
+        if model not in self.stored_lengths:
+            with self.db.read(system=True) as conn:
+                row = conn.execute(
+                    "SELECT vector_dims(embedding) AS n FROM fact_embeddings WHERE model = %s LIMIT 1", (model,)
+                ).fetchone()
+            if row is None:
+                return None
+            self.stored_lengths[model] = int(row["n"])
+        return self.stored_lengths[model]
+
+    def _check_length(self, length: int) -> None:
+        stored = self.stored_length()
+        if stored is None:
+            self.stored_lengths[self.embedder.model_id] = length
+            return
+        if stored != length:
+            raise ProviderError(
+                f"embedding model {self.embedder.model_id} now returns {length} dimensions but its stored vectors "
+                f"have {stored}; give the new model its own name, then run agentmem-server reembed",
+                retryable=False,
+            )
 
 
 def predicate_text(name: str, description: str) -> str:

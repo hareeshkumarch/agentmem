@@ -12,7 +12,7 @@ from agentmem_server.domain.values import normalize_text
 from agentmem_server.services.entities import EntityService
 from agentmem_server.services.erasure import EraseService
 from agentmem_server.services.runtime import Runtime
-from agentmem_server.store.entities import _candidates, entities_named_in
+from agentmem_server.store.entities import SHORT_ALIAS_TRIGRAMS, _candidates, entities_named_in
 from agentmem_server.store.log import WriteContext
 from agentmem_server.store.scopes import Project, ensure_project, resolve_scope, visible_scope_ids
 from hypothesis import HealthCheck, given, settings
@@ -48,8 +48,10 @@ def reference(
     with runtime.db.snapshot(project.id) as conn:
         rows = conn.execute(
             "SELECT DISTINCT a.entity_id FROM entity_aliases a JOIN entities e ON e.id = a.entity_id "
-            "WHERE a.scope_id = ANY(%s) AND e.merged_into IS NULL AND word_similarity(a.alias_norm, %s) >= %s",
-            (visible, normalize_text(text), threshold),
+            "WHERE a.scope_id = ANY(%s) AND e.merged_into IS NULL AND CASE"
+            " WHEN cardinality(show_trgm(a.alias_norm)) <= %s THEN strict_word_similarity(a.alias_norm, %s)"
+            " ELSE word_similarity(a.alias_norm, %s) END >= %s",
+            (visible, SHORT_ALIAS_TRIGRAMS, normalize_text(text), normalize_text(text), threshold),
         ).fetchall()
     return {row["entity_id"] for row in rows}
 

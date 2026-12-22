@@ -76,13 +76,13 @@ Every call carries a scope: `user`, `agent` and `session`, each optional and nes
 Checked on a live server:
 
 ```python
-travel  = Memory(url, api_key=key, user="sam", agent="travel")
+travel = Memory(url, api_key=key, user="sam", agent="travel")
 cooking = Memory(url, api_key=key, user="sam", agent="cooking")
-sam     = Memory(url, api_key=key, user="sam")
-lee     = Memory(url, api_key=key, user="lee")
+sam = Memory(url, api_key=key, user="sam")
+lee = Memory(url, api_key=key, user="lee")
 
-seat = travel.remember_fact("Sam", "prefers_seat", value="aisle", cardinality="one")   # travel agent's scope
-sam.remember_fact("Sam", "allergic_to", value="peanuts", cardinality="many")          # Sam's user scope
+seat = travel.remember_fact("Sam", "prefers_seat", value="aisle", cardinality="one")  # travel agent's scope
+sam.remember_fact("Sam", "allergic_to", value="peanuts", cardinality="many")  # Sam's user scope
 ```
 
 | Who searches "Sam" | Sees |
@@ -108,12 +108,16 @@ Rule of thumb: put each end user in `user`, each agent or product feature in `ag
 ```python
 from datetime import UTC, datetime
 
-mem.remember_fact("Asha", "lives_in", entity="Hyderabad", cardinality="one", valid_from=datetime(2026, 12, 2, tzinfo=UTC))
+mem.remember_fact(
+    "Asha", "lives_in", entity="Hyderabad", cardinality="one", valid_from=datetime(2026, 12, 2, tzinfo=UTC)
+)
 mem.remember_fact("Asha", "prefers", value="tea over coffee", cardinality="many")
-mem.remember_facts([
-    {"subject": "Mom", "predicate": "birthday", "object": {"value": "1965-03-14"}, "cardinality": "one"},
-    {"subject": "Dr. Rao", "predicate": "role", "object": {"value": "family dentist"}, "cardinality": "one"},
-])
+mem.remember_facts(
+    [
+        {"subject": "Mom", "predicate": "birthday", "object": {"value": "1965-03-14"}, "cardinality": "one"},
+        {"subject": "Dr. Rao", "predicate": "role", "object": {"value": "family dentist"}, "cardinality": "one"},
+    ]
+)
 ```
 
 - `entity=` when the object is a person, place or thing that can have facts of its own; `value=` for plain values (text, numbers, booleans).
@@ -143,8 +147,8 @@ Search combines meaning (vectors), full-text, names it recognises in the questio
 
 ```python
 fact = mem.remember_fact("user-42", "prefers_contact", value="email", cardinality="one").facts[0]
-fixed = mem.correct(fact.id, value="phone", statement="The user prefers phone calls")   # wrong from the start
-mem.retract(fixed.changes[0].result_fact_id, reason="said by mistake")                   # never true at all
+fixed = mem.correct(fact.id, value="phone", statement="The user prefers phone calls")  # wrong from the start
+mem.retract(fixed.changes[0].result_fact_id, reason="said by mistake")  # never true at all
 ```
 
 - **correct** replaces a value that was wrong from the start, keeping the old one in history.
@@ -155,14 +159,14 @@ mem.retract(fixed.changes[0].result_fact_id, reason="said by mistake")          
 ## Runs and steps: what did the agent know?
 
 ```python
-with mem.run("conversation-2026-12-22") as run:     # run id of your choice, or one is generated
-    run.context("...", token_budget=800)             # step 1
-    run.remember("...", extract=False)               # step 2
-    sub = run.child()                                # a sub-agent's run, linked to this one
+with mem.run("conversation-2026-12-22") as run:  # run id of your choice, or one is generated
+    run.context("...", token_budget=800)  # step 1
+    run.remember("...", extract=False)  # step 2
+    sub = run.child()  # a sub-agent's run, linked to this one
 
-view = mem.step("conversation-2026-12-22", 1)       # what was known and read at step 1
-mem.runs()                                           # recent runs
-mem.operations(run_id="conversation-2026-12-22")     # every change the run made
+view = mem.step("conversation-2026-12-22", 1)  # what was known and read at step 1
+mem.runs()  # recent runs
+mem.operations(run_id="conversation-2026-12-22")  # every change the run made
 ```
 
 Over HTTP, send `X-Agentmem-Run`, `X-Agentmem-Step` and `X-Agentmem-Parent-Run` headers. The inspector's Runs screen has a step slider over the same data, which is the fastest way to answer "why did the agent say that?".
@@ -251,7 +255,7 @@ Every `search` and `context` answer carries `memory_version`. To learn what chan
 ```python
 version = mem.memory_version()
 mem.remember_fact("user-42", "timezone", value="Asia/Kolkata", cardinality="one")
-page = mem.changes(since=version)          # page.changes, page.cursor, page.more
+page = mem.changes(since=version)  # page.changes, page.cursor, page.more
 ```
 
 Keep calling with `since=page.cursor` while `page.more` is true. Delivery is at least once: a change can appear in two neighbouring pages, never zero.
@@ -268,7 +272,9 @@ from agentmem import AsyncMemory
 
 
 async def main() -> None:
-    async with AsyncMemory(os.environ["AGENTMEM_URL"], api_key=os.environ["AGENTMEM_API_KEY"], user="user-42", agent="support-bot") as mem:
+    async with AsyncMemory(
+        os.environ["AGENTMEM_URL"], api_key=os.environ["AGENTMEM_API_KEY"], user="user-42", agent="support-bot"
+    ) as mem:
         hits = await mem.search("timezone")
         print([hit.fact.statement for hit in hits])
         async with mem.run("async-conversation") as run:

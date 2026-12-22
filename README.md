@@ -70,7 +70,9 @@ from agentmem import Memory
 mem = Memory("http://localhost:8000", api_key=KEY, user="hareesh", agent="support-bot")
 
 with mem.run("run-1") as run:
-    run.remember("I moved from Pune to Hyderabad on 2 December")  # step 1: extract and resolve (needs an extraction model)
+    run.remember(
+        "I moved from Pune to Hyderabad on 2 December"
+    )  # step 1: extract and resolve (needs an extraction model)
     print(run.context("Where does the user live?", token_budget=800).text)  # step 2: logged read
 
 mem.search("where does the user live", as_of=datetime(2026, 11, 1, tzinfo=UTC))  # past answer

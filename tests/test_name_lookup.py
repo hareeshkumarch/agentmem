@@ -197,3 +197,47 @@ def test_resolution_candidates_match_a_full_similarity_scan(
             {"alias": alias, "visible": visible, "threshold": threshold},
         ).fetchall()
     assert found == {(row["entity_id"], round(float(row["trigram"]), 6)) for row in rows}
+
+
+@pytest.fixture(scope="module")
+def crowded(runtime: Runtime) -> tuple[Project, list[uuid.UUID]]:
+    with runtime.db.transaction(system=True) as conn:
+        project = ensure_project(conn, "names-" + uuid.uuid4().hex)
+    for index in range(40):
+        remember(runtime, project, "note", value=f"seen {index}", subject=f"Kofi Haddad {index}")
+    remember(runtime, project, "note", value="seen", subject="Kofi Haddad")
+    remember(runtime, project, "note", value="seen", subject="Al")
+    remember(runtime, project, "note", value="seen", subject="Zanele Mbeki")
+    return project, visible_for(runtime, project)
+
+
+def _names(runtime: Runtime, crowded: tuple[Project, list[uuid.UUID]], text: str) -> set[str]:
+    project, visible = crowded
+    with runtime.db.snapshot(project.id) as conn:
+        found = entities_named_in(conn, visible, text, 0.6, numbers_must_match=True)
+        rows = conn.execute("SELECT name FROM entities WHERE id = ANY(%s)", (found,)).fetchall()
+    return {row["name"] for row in rows}
+
+
+def test_a_name_made_only_of_common_fragments_is_still_found(
+    runtime: Runtime, crowded: tuple[Project, list[uuid.UUID]]
+) -> None:
+    assert _names(runtime, crowded, "where does kofi haddad live") == {"Kofi Haddad"}
+
+
+def test_a_name_with_a_number_is_found_among_look_alikes(
+    runtime: Runtime, crowded: tuple[Project, list[uuid.UUID]]
+) -> None:
+    assert _names(runtime, crowded, "where does kofi haddad 37 live") == {"Kofi Haddad 37", "Kofi Haddad"}
+
+
+def test_a_very_short_name_is_found(runtime: Runtime, crowded: tuple[Project, list[uuid.UUID]]) -> None:
+    assert "Al" in _names(runtime, crowded, "ask al about it")
+
+
+def test_a_rare_name_is_found_next_to_common_ones(runtime: Runtime, crowded: tuple[Project, list[uuid.UUID]]) -> None:
+    assert "Zanele Mbeki" in _names(runtime, crowded, "did kofi haddad meet zanele mbeki")
+
+
+def test_a_query_with_no_name_finds_none(runtime: Runtime, crowded: tuple[Project, list[uuid.UUID]]) -> None:
+    assert _names(runtime, crowded, "what is the weather tomorrow") == set()

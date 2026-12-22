@@ -6,7 +6,7 @@ from agentmem_server.domain.changes import ChangePage
 from agentmem_server.domain.models import ScopeRef
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.changes import Cursor, changes_since, current_version
-from agentmem_server.store.scopes import Project, resolve_visible
+from agentmem_server.store.scopes import Project, existing_visible
 
 
 class ChangeService:
@@ -21,7 +21,7 @@ class ChangeService:
         cursor = Cursor.decode(since) if since is not None else Cursor(0, 0)
         visible: list[UUID] | None = None
         if scope is not None:
-            with self._rt.db.transaction(project.id) as conn:
-                visible = resolve_visible(conn, project, scope, create=True)
+            with self._rt.db.read(project.id) as conn:
+                visible, _ = existing_visible(conn, project, scope)
         with self._rt.db.snapshot(project.id) as conn:
             return changes_since(conn, project.id, visible, cursor, limit)

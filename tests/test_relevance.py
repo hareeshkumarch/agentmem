@@ -3,11 +3,12 @@ from __future__ import annotations
 import pytest
 from agentmem_server.domain.enums import Cardinality
 from agentmem_server.domain.reads import ContextRequest, SearchHit, SearchRequest
-from agentmem_server.retrieval.relevance import Background
+from agentmem_server.retrieval.relevance import Background, background
 from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.log import WriteContext
-from agentmem_server.store.scopes import Project
+from agentmem_server.store.scopes import Project, known_visible
+from agentmem_server.store.vector_index import FACT_VECTORS, estimated_rows
 
 from .helpers import USER, remember
 
@@ -110,3 +111,24 @@ def test_the_floor_is_the_mean_when_the_background_does_not_vary():
 def test_a_huge_false_hit_rate_never_drops_below_the_mean():
     floor = Background(mean=0.2, spread=0.1, size=50, searched=50).floor(1000.0, 30)
     assert floor == pytest.approx(0.2)
+
+
+def test_other_projects_facts_do_not_raise_a_small_projects_floor(runtime: Runtime, project: Project):
+    _crowd(runtime, project)
+    vector = runtime.embedder.embed(["potery"])[0]
+    with runtime.db.connection(project.id) as conn:
+        visible = known_visible(conn, project, USER)
+        assert visible is not None
+        found = background(conn, visible, runtime.embedder.model_id, vector, sample=200)
+    assert found.size == 80 and found.searched == 80
+
+
+def test_a_full_background_sample_falls_back_to_the_table_estimate(runtime: Runtime, project: Project):
+    _crowd(runtime, project)
+    vector = runtime.embedder.embed(["potery"])[0]
+    with runtime.db.connection(project.id) as conn:
+        visible = known_visible(conn, project, USER)
+        assert visible is not None
+        found = background(conn, visible, runtime.embedder.model_id, vector, sample=50)
+        estimate = estimated_rows(conn, FACT_VECTORS)
+    assert found.size == 50 and found.searched == estimate

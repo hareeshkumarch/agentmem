@@ -69,10 +69,15 @@ def _walk(conn: Connection, project: Project, segments: list[tuple[ScopeKind, st
     return [row["id"] for row in rows]
 
 
-def known_visible(conn: Connection, project: Project, ref: ScopeRef) -> list[UUID] | None:
+def existing_visible(conn: Connection, project: Project, ref: ScopeRef) -> tuple[list[UUID], bool]:
     segments = ref.segments()
     path = _walk(conn, project, segments)
-    return path[::-1] if len(path) == len(segments) + 1 else None
+    return path[::-1], len(path) == len(segments) + 1
+
+
+def known_visible(conn: Connection, project: Project, ref: ScopeRef) -> list[UUID] | None:
+    visible, complete = existing_visible(conn, project, ref)
+    return visible if complete else None
 
 
 def resolve_visible(conn: Connection, project: Project, ref: ScopeRef, *, create: bool) -> list[UUID]:

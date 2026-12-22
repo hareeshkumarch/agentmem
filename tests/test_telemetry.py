@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -48,9 +49,8 @@ def test_search_channels_are_children_of_the_search_span(
     assert runtime.db.parallel_reads
     remember(runtime, project, "lives_in", "Hyderabad")
     spans.clear()
-    ReadService(runtime).search(
-        project, ScopeRef(user="hareesh"), SearchRequest(query="where do I live"), WriteContext()
-    )
+    uncached = f"where do I live {uuid.uuid4().hex}"
+    ReadService(runtime).search(project, ScopeRef(user="hareesh"), SearchRequest(query=uncached), WriteContext())
     finished = spans.get_finished_spans()
     [search] = named(finished, "agentmem.search")
     channels = named(finished, "agentmem.search.channel")

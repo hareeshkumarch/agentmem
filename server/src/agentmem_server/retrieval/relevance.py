@@ -35,11 +35,12 @@ def background(
         [vector_param(vector), list(visible), sample, sample, model],
     ).fetchall()
     values = [float(row["similarity"]) for row in rows]
+    covered_everything = len(values) < sample
     return Background(
         mean=statistics.fmean(values) if values else 0.0,
         spread=statistics.stdev(values) if len(values) > 1 else 0.0,
         size=len(values),
-        searched=estimated_rows(conn, FACT_VECTORS),
+        searched=float(len(values)) if covered_everything else estimated_rows(conn, FACT_VECTORS),
     )
 
 

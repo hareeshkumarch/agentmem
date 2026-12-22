@@ -53,6 +53,7 @@ class Probe:
 class ErasePlan:
     scope_id: UUID
     scan_scopes: list[UUID]
+    read_scopes: list[UUID]
     fact_ids: set[UUID] = field(default_factory=set)
     entity_ids: set[UUID] = field(default_factory=set)
     target_entity_ids: set[UUID] = field(default_factory=set)
@@ -133,7 +134,7 @@ class EraseService:
         scope_id = visible[0]
         subtree = subtree_scope_ids(conn, scope_id)
         reachable = list(dict.fromkeys([*visible, *subtree]))
-        plan = ErasePlan(scope_id=scope_id, scan_scopes=list(subtree))
+        plan = ErasePlan(scope_id=scope_id, scan_scopes=list(subtree), read_scopes=reachable)
         min_len = self._rt.settings.erase.min_probe_length
         if request.target is EraseTargetKind.SCOPE:
             return self._plan_scope(conn, plan, project, scope_id, subtree)
@@ -392,7 +393,7 @@ class EraseService:
                 row["id"]
                 for row in conn.execute(
                     "SELECT id FROM reads WHERE project_id = %s AND scope_id = ANY(%s) AND " + _contains("query"),
-                    (project.id, plan.scan_scopes, text),
+                    (project.id, plan.read_scopes, text),
                 ).fetchall()
             )
         return list(found)

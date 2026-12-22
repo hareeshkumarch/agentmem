@@ -421,3 +421,7 @@ The baseline is a latest-write log: it keeps every write, answers single-valued 
 | Overall | 2,300 / 2,300 | 1,100 / 2,300 |
 
 These scenarios test the temporal, trust and retraction rules on structured writes. They do not test extraction from free text or semantic recall with a real embedding model, and a perfect score here says nothing about either. The suite also runs in CI on a smaller set (`tests/test_drift_eval.py`).
+
+### Bounding the name step: tried and not kept (Dec 22, later)
+
+I tried bounding the name step the way the text step was bounded: read postings only for the query's rare trigrams, and for common ones fall back to an alias-length and prefix filter. It returned exactly the same entities as the full lookup (a Hypothesis test against the unbounded query passed), but at 300k it was slower, not faster: 37 ms at the median before, 53 ms with no candidate cap and 101 ms with a 200-candidate cap. Without a frequency order on the postings, the short-name path still read about 35,000 postings and checked about 20,000 candidates. I reverted it. The name step stays the slowest step at 300k (about 25 to 37 ms at the median). Likely next tries are alias postings ordered by frequency or word-level alias postings. The edge cases written for it stay in `tests/test_name_lookup.py`: a name made of common fragments, a numbered name among 40 look-alikes, a two-letter name, a rare name next to common ones, and a question with no name.

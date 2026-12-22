@@ -17,7 +17,7 @@ from agentmem_server.services.runtime import Runtime
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.changes import current_version
 from agentmem_server.store.log import WriteContext, record_read, register_run
-from agentmem_server.store.scopes import Project, resolve_visible
+from agentmem_server.store.scopes import Project, existing_visible
 from agentmem_server.telemetry import traced
 
 logger = logging.getLogger("agentmem.reads")
@@ -73,7 +73,7 @@ class ReadService:
 
     def _prepare(self, project: Project, scope: ScopeRef, ctx: WriteContext) -> tuple[UUID, list[UUID]]:
         with self._rt.db.transaction(project.id) as conn:
-            visible = resolve_visible(conn, project, scope, create=True)
+            visible, _ = existing_visible(conn, project, scope)
             scope_id = visible[0]
             register_run(conn, project.id, ctx)
             if self._rt.settings.retrieval.expire_on_read:

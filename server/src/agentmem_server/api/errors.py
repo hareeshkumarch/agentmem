@@ -32,6 +32,12 @@ class ErrorResponse(Model):
     error: ErrorInfo
 
 
+class CodedHTTPError(HTTPException):
+    def __init__(self, status_code: int, code: str, detail: str) -> None:
+        super().__init__(status_code, detail)
+        self.code = code
+
+
 def _error_statuses(error: type[AgentMemError]) -> set[int]:
     return {error.status_code}.union(*(_error_statuses(child) for child in error.__subclasses__()))
 
@@ -80,7 +86,9 @@ def install_error_handlers(app: FastAPI) -> None:
     async def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content=_body(_status_code_name(exc.status_code), str(exc.detail)),
+            content=_body(
+                exc.code if isinstance(exc, CodedHTTPError) else _status_code_name(exc.status_code), str(exc.detail)
+            ),
             headers=exc.headers,
         )
 

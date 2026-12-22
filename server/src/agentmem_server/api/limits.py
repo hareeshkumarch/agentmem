@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from http import HTTPStatus
 
-from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from agentmem_server.api.errors import CodedHTTPError
 
 
 class BodySizeLimit:
@@ -23,8 +24,9 @@ class BodySizeLimit:
             if message["type"] == "http.request":
                 seen += len(message.get("body", b""))
                 if seen > self._max_bytes:
-                    raise HTTPException(
+                    raise CodedHTTPError(
                         HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                        "payload_too_large",
                         f"request bodies are limited to {self._max_bytes} bytes",
                     )
             return message

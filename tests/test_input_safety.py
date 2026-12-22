@@ -111,5 +111,5 @@ def test_oversized_request_bodies_are_refused(database_url: str, api_key: str):
         body = _fact(statement="x" * 3000, source_text="y" * 3000)
         response = small.post("/v1/facts", headers=_headers(api_key), json=body)
         assert response.status_code == 413
-        assert response.json()["error"]["code"] == "content_too_large"
+        assert response.json()["error"]["code"] == "payload_too_large"
         assert small.post("/v1/facts", headers=_headers(api_key), json=_fact()).status_code == 200

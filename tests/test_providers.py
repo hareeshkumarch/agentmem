@@ -96,6 +96,7 @@ def claim(**overrides: Any) -> dict[str, Any]:
         "subject_type": "person",
         "subject_ref": "E1",
         "subject_is_new": False,
+        "subject_local_ref": None,
         "predicate": "lives_in",
         "predicate_description": "home city",
         "cardinality": "one",
@@ -103,6 +104,7 @@ def claim(**overrides: Any) -> dict[str, Any]:
         "object_entity_type": "place",
         "object_ref": None,
         "object_is_new": False,
+        "object_local_ref": None,
         "object_value": None,
         "value_type": "entity",
         "statement": "Ana lives in Lisbon.",
@@ -318,3 +320,14 @@ def test_openai_compatible_embedder_rejects_bad_replies(
     embedder = build_embedder(EmbeddingSettings(provider="openai_compatible", base_url=model_server.url, model="m"))
     with pytest.raises(ProviderError):
         embedder.embed(["a", "b"])
+
+
+def test_extractors_carry_local_refs_for_new_namesakes(model_server: FakeModelServer) -> None:
+    sister = claim(subject="Priya", subject_ref=None, subject_local_ref="N1")
+    colleague = claim(subject="Priya", subject_ref=None, subject_local_ref="N2", object_local_ref="N3")
+    model_server.replies.append((200, completion(json.dumps({"claims": [sister, colleague]}))))
+    claims = openai_extractor(model_server.url).extract(request())
+    assert [(c.subject_local_ref, c.object_local_ref) for c in claims] == [("N1", None), ("N2", "N3")]
+    schema = model_server.requests[0].body["response_format"]["json_schema"]["schema"]
+    claim_schema = schema["$defs"]["WireClaim"]
+    assert {"subject_local_ref", "object_local_ref"} <= set(claim_schema["required"])

@@ -79,12 +79,23 @@ class _Mention:
     type: str | None
     ref: str | None
     is_new: bool
+    local_ref: str | None
 
 
 @dataclass
 class _Identities:
     refs: dict[str, UUID]
     fresh: dict[str, EntityRef] = field(default_factory=dict)
+    local: dict[str, EntityRef] = field(default_factory=dict)
+
+    def saved(self) -> tuple[dict[str, EntityRef], dict[str, EntityRef]]:
+        return dict(self.fresh), dict(self.local)
+
+    def restore(self, saved: tuple[dict[str, EntityRef], dict[str, EntityRef]]) -> None:
+        self.fresh, self.local = dict(saved[0]), dict(saved[1])
+
+    def claimed_by_another_local_ref(self, entity_id: UUID) -> bool:
+        return any(entity.id == entity_id for entity in self.local.values())
 
 
 def parse_valid_from(raw: str | None, precision: TimePrecision) -> tuple[datetime | None, TimePrecision, str | None]:
@@ -297,6 +308,7 @@ class IngestService:
                 },
             )
             for index, item in enumerate(prepared):
+                saved = identities.saved()
                 try:
                     with conn.transaction():
                         change = self._apply_one(
@@ -314,6 +326,7 @@ class IngestService:
                             identities,
                         )
                 except (ValidationFailedError, ConflictError, ErasedContentError) as exc:
+                    identities.restore(saved)
                     skipped.append(f"claim {index}: {exc}")
                     continue
                 changes.append(change)
@@ -351,7 +364,9 @@ class IngestService:
             conn,
             scope_id,
             visible,
-            _Mention(claim.subject, claim.subject_type, claim.subject_ref, claim.subject_is_new),
+            _Mention(
+                claim.subject, claim.subject_type, claim.subject_ref, claim.subject_is_new, claim.subject_local_ref
+            ),
             vectors,
             identities,
         )
@@ -366,7 +381,13 @@ class IngestService:
                     conn,
                     scope_id,
                     visible,
-                    _Mention(claim.object_entity, claim.object_entity_type, claim.object_ref, claim.object_is_new),
+                    _Mention(
+                        claim.object_entity,
+                        claim.object_entity_type,
+                        claim.object_ref,
+                        claim.object_is_new,
+                        claim.object_local_ref,
+                    ),
                     vectors,
                     identities,
                 )
@@ -431,7 +452,24 @@ class IngestService:
         vectors: dict[str, Sequence[float]],
         identities: _Identities,
     ) -> EntityRef:
-        model = self._rt.embedder.model_id
+        if mention.local_ref is None:
+            return self._named(conn, scope_id, visible, mention, vectors, identities)
+        claimed = identities.local.get(mention.local_ref)
+        if claimed is not None:
+            return claimed
+        entity = self._named(conn, scope_id, visible, mention, vectors, identities)
+        identities.local[mention.local_ref] = entity
+        return entity
+
+    def _named(
+        self,
+        conn: Connection,
+        scope_id: UUID,
+        visible: Sequence[UUID],
+        mention: _Mention,
+        vectors: dict[str, Sequence[float]],
+        identities: _Identities,
+    ) -> EntityRef:
         known = identities.refs.get(mention.ref) if mention.ref is not None else None
         if known is not None:
             survivor = follow_merges(conn, known, visible)
@@ -439,32 +477,44 @@ class IngestService:
                 return survivor
         if mention.ref is not None and known is None:
             raise ValidationFailedError(f"entity reference {mention.ref} is not one of the known entities")
+        key = normalize_text(mention.name)
         if mention.is_new:
-            key = normalize_text(mention.name)
-            existing = identities.fresh.get(key)
-            if existing is not None:
-                return existing
-            created = create_distinct_entity(
-                conn,
-                write_scope=scope_id,
-                visible=visible,
-                name=mention.name,
-                entity_type=mention.type,
-                model=model,
-                vector=vectors[mention.name],
-            )
-            identities.fresh[key] = created
-            return created
-        return resolve_or_create_entity(
+            existing = identities.fresh.get(key) if mention.local_ref is None else None
+            return existing or self._distinct(conn, scope_id, visible, mention, vectors, identities)
+        resolved = resolve_or_create_entity(
             conn,
             write_scope=scope_id,
             visible=visible,
             name=mention.name,
             entity_type=mention.type,
-            model=model,
+            model=self._rt.embedder.model_id,
             vector=vectors[mention.name],
             thresholds=self._rt.entity_thresholds,
         ).entity
+        if mention.local_ref is not None and identities.claimed_by_another_local_ref(resolved.id):
+            return self._distinct(conn, scope_id, visible, mention, vectors, identities)
+        return resolved
+
+    def _distinct(
+        self,
+        conn: Connection,
+        scope_id: UUID,
+        visible: Sequence[UUID],
+        mention: _Mention,
+        vectors: dict[str, Sequence[float]],
+        identities: _Identities,
+    ) -> EntityRef:
+        created = create_distinct_entity(
+            conn,
+            write_scope=scope_id,
+            visible=visible,
+            name=mention.name,
+            entity_type=mention.type,
+            model=self._rt.embedder.model_id,
+            vector=vectors[mention.name],
+        )
+        identities.fresh.setdefault(normalize_text(mention.name), created)
+        return created
 
     def _find_entity(self, conn: Connection, visible: Sequence[UUID], name: str) -> UUID | None:
         row = conn.execute(

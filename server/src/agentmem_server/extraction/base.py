@@ -16,6 +16,7 @@ class ExtractedClaim(BaseModel):
     subject_type: str | None = None
     subject_ref: str | None = None
     subject_is_new: bool = False
+    subject_local_ref: str | None = None
     predicate: str = Field(min_length=1)
     predicate_description: str = ""
     cardinality: Cardinality
@@ -23,6 +24,7 @@ class ExtractedClaim(BaseModel):
     object_entity_type: str | None = None
     object_ref: str | None = None
     object_is_new: bool = False
+    object_local_ref: str | None = None
     object_value: str | None = None
     value_type: ValueType
     statement: str = Field(min_length=1)

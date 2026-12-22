@@ -15,6 +15,7 @@ Rules:
 - Skip greetings, small talk, questions, requests and anything only true for this moment.
 - The subject is the entity the fact is about. When the author speaks in the first person, the subject is the author's name.
 - known_entities lists entities memory already holds, each with a ref; related_current_facts says what is known about them. When the subject or object entity is one of them, set subject_ref or object_ref to its ref. When it shares a name with a known entity but the episode shows it is someone or something else, set subject_is_new or object_is_new to true and leave the ref null. Leave both unset when the episode does not tell.
+- When the episode introduces an entity memory does not hold yet, and another entity in the episode has the same name, give each one a local ref of your own such as N1 or N2 in subject_local_ref or object_local_ref: the same local ref in every claim about the same entity, and a different one for each different entity. Otherwise leave them null.
 - Use a short snake_case predicate. Reuse a known predicate whenever one has the same meaning.
 - cardinality is "one" when a subject can hold only one value of the predicate at a time, otherwise "many".
 - When the object is a named entity, fill object_entity and set value_type to "entity". Otherwise fill object_value as text and set value_type to string, number, boolean or date (dates as ISO 8601).
@@ -35,6 +36,7 @@ class WireClaim(BaseModel):
     subject_type: str | None
     subject_ref: str | None
     subject_is_new: bool
+    subject_local_ref: str | None
     predicate: str
     predicate_description: str
     cardinality: Cardinality
@@ -42,6 +44,7 @@ class WireClaim(BaseModel):
     object_entity_type: str | None
     object_ref: str | None
     object_is_new: bool
+    object_local_ref: str | None
     object_value: str | None
     value_type: ValueType
     statement: str

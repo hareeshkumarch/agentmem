@@ -1,0 +1,154 @@
+{
+  "recorded_at": "2026-12-22T16:42:38.962254+00:00",
+  "people": 1000,
+  "facts": 2990,
+  "k": 10,
+  "link_seed_facts": 5,
+  "embedder": "hashing:char3-4-5:d512",
+  "one_hop_question": "an attribute of the person someone reports to, asked by the first person's name",
+  "two_hop_question": "where the manager of someone's manager lives, asked by the first person's name",
+  "direct_question": "an attribute of the person named in the question",
+  "without_links": {
+    "one_hop": {
+      "questions": 200,
+      "answer_in_top_k": 2,
+      "answer_in_top_k_share": 0.01,
+      "answer_first": 0,
+      "mean_rank_when_found": 5.5,
+      "search": {
+        "count": 200,
+        "p50_ms": 23.09,
+        "p95_ms": 32.25,
+        "p99_ms": 34.79,
+        "mean_ms": 23.82
+      }
+    },
+    "two_hop": {
+      "questions": 200,
+      "answer_in_top_k": 0,
+      "answer_in_top_k_share": 0.0,
+      "answer_first": 0,
+      "mean_rank_when_found": null,
+      "search": {
+        "count": 200,
+        "p50_ms": 26.76,
+        "p95_ms": 40.09,
+        "p99_ms": 154.01,
+        "mean_ms": 31.18
+      }
+    },
+    "direct": {
+      "questions": 200,
+      "answer_in_top_k": 200,
+      "answer_in_top_k_share": 1.0,
+      "answer_first": 198,
+      "mean_rank_when_found": 1.01,
+      "search": {
+        "count": 200,
+        "p50_ms": 26.14,
+        "p95_ms": 35.74,
+        "p99_ms": 38.08,
+        "mean_ms": 26.8
+      }
+    }
+  },
+  "with_links": {
+    "damping 0.7, hops 1": {
+      "one_hop": {
+        "questions": 200,
+        "answer_in_top_k": 183,
+        "answer_in_top_k_share": 0.915,
+        "answer_first": 3,
+        "mean_rank_when_found": 4.95,
+        "search": {
+          "count": 200,
+          "p50_ms": 26.13,
+          "p95_ms": 38.98,
+          "p99_ms": 47.64,
+          "mean_ms": 27.88
+        }
+      },
+      "two_hop": {
+        "questions": 200,
+        "answer_in_top_k": 0,
+        "answer_in_top_k_share": 0.0,
+        "answer_first": 0,
+        "mean_rank_when_found": null,
+        "search": {
+          "count": 200,
+          "p50_ms": 26.72,
+          "p95_ms": 37.1,
+          "p99_ms": 43.27,
+          "mean_ms": 27.65
+        }
+      },
+      "direct": {
+        "questions": 200,
+        "answer_in_top_k": 200,
+        "answer_in_top_k_share": 1.0,
+        "answer_first": 198,
+        "mean_rank_when_found": 1.01,
+        "search": {
+          "count": 200,
+          "p50_ms": 24.04,
+          "p95_ms": 33.34,
+          "p99_ms": 40.59,
+          "mean_ms": 24.7
+        }
+      }
+    },
+    "damping 0.7, hops 2": {
+      "one_hop": {
+        "questions": 200,
+        "answer_in_top_k": 183,
+        "answer_in_top_k_share": 0.915,
+        "answer_first": 3,
+        "mean_rank_when_found": 4.97,
+        "search": {
+          "count": 200,
+          "p50_ms": 27.28,
+          "p95_ms": 37.48,
+          "p99_ms": 40.46,
+          "mean_ms": 27.86
+        }
+      },
+      "two_hop": {
+        "questions": 200,
+        "answer_in_top_k": 200,
+        "answer_in_top_k_share": 1.0,
+        "answer_first": 0,
+        "mean_rank_when_found": 8.0,
+        "search": {
+          "count": 200,
+          "p50_ms": 26.86,
+          "p95_ms": 36.88,
+          "p99_ms": 42.77,
+          "mean_ms": 27.63
+        }
+      },
+      "direct": {
+        "questions": 200,
+        "answer_in_top_k": 200,
+        "answer_in_top_k_share": 1.0,
+        "answer_first": 198,
+        "mean_rank_when_found": 1.01,
+        "search": {
+          "count": 200,
+          "p50_ms": 26.78,
+          "p95_ms": 36.72,
+          "p99_ms": 40.7,
+          "mean_ms": 27.01
+        }
+      }
+    }
+  },
+  "environment": {
+    "cpu_count": 4,
+    "memory_gib": 15.7,
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "pgvector": "0.6.0",
+    "postgres_on_same_host": true
+  }
+}

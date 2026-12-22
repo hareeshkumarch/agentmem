@@ -234,8 +234,9 @@ def _follow_links(
     fused: dict[UUID, FusedCandidate],
     bonus: dict[UUID, float],
     settings: RetrievalSettings,
-) -> None:
+) -> set[UUID]:
     expanded = {fields[fact_id].subject_id for fact_id, _ in seeds}
+    reached_entities: set[UUID] = set()
     frontier = list(seeds)
     for _ in range(settings.link_hops):
         strength: dict[UUID, float] = {}
@@ -244,8 +245,9 @@ def _follow_links(
             if target is not None and target not in expanded and target not in strength:
                 strength[target] = weight
         if not strength:
-            return
+            return reached_entities
         expanded.update(strength)
+        reached_entities.update(strength)
         targets = sorted(strength, key=lambda entity: (-strength[entity], str(entity)))
         linked = _traced_channel(
             "linked",
@@ -261,6 +263,7 @@ def _follow_links(
                 candidate.matched_by.append("linked")
             reached.append((fact_id, gained))
         frontier = sorted(reached, key=lambda pair: -pair[1])[: settings.link_seed_facts]
+    return reached_entities
 
 
 def _traced_channel[T: Sized](name: str, task: Callable[[Connection], T]) -> Callable[[Connection], T]:
@@ -308,13 +311,15 @@ def search_facts(
         return found
 
     grounded: dict[str, bool] = {}
+    named: dict[str, list[UUID]] = {}
 
     def entity_channel(channel: Connection) -> list[UUID]:
-        named = entities_named_in(
+        found = entities_named_in(
             channel, visible, query, settings.entity_match_threshold, numbers_must_match=numbers_must_match
         )
-        grounded["entity"] = bool(named)
-        return _entity_ranked(channel, visible, clause, named, query, pool)
+        grounded["entity"] = bool(found)
+        named["entities"] = found
+        return _entity_ranked(channel, visible, clause, found, query, pool)
 
     def text_channel(channel: Connection) -> list[UUID]:
         found = text_ranked(
@@ -347,9 +352,29 @@ def search_facts(
     if vector is not None and settings.relevance_null_sample > 0:
         ranked["vector"] = _without_chance_matches(conn, visible, model, vector, ranked, settings)
     fused = reciprocal_rank_fusion(ranked, settings.rrf_k)
-    fields = fact_store.rank_fields(conn, list(fused))
+    named_entities = named.get("entities", []) if settings.anchor_to_named_entities else []
+    return _ranked_hits(
+        conn, visible, clause, query, pool, k, fused, named_entities, settings, reference_time, distinct
+    )
 
+
+def _ranked_hits(
+    conn: Connection,
+    visible: Sequence[UUID],
+    clause: fact_store.Clause,
+    query: str,
+    pool: int,
+    k: int,
+    fused: dict[UUID, FusedCandidate],
+    named_entities: Sequence[UUID],
+    settings: RetrievalSettings,
+    reference_time: datetime,
+    distinct: bool,
+) -> list[SearchHit]:
+    fields = fact_store.rank_fields(conn, list(fused))
     bonus: dict[UUID, float] = {}
+    direct_names = set(named_entities)
+    anchors = set(direct_names)
 
     def score(fact_id: UUID) -> float:
         found = fields[fact_id]
@@ -362,17 +387,28 @@ def search_facts(
             * recency_factor(found.last_confirmed_at, reference_time, settings.recency_half_life_days)
         )
 
+    def anchored(fact_id: UUID) -> bool:
+        found = fields[fact_id]
+        return found.subject_id in anchors or found.object_entity_id in direct_names
+
+    def order(fact_id: UUID) -> tuple[bool, float, str]:
+        return (not anchored(fact_id), -score(fact_id), str(fact_id))
+
     if settings.link_seed_facts > 0:
-        ordered = sorted((fact_id for fact_id in fused if fact_id in fields), key=lambda fid: (-score(fid), str(fid)))
+        ordered = sorted((fact_id for fact_id in fused if fact_id in fields), key=order)
         seeds = [(fact_id, fused[fact_id].rrf) for fact_id in ordered[: settings.link_seed_facts]]
-        _follow_links(conn, visible, clause, query, pool, seeds, fields, fused, bonus, settings)
-    scored = [(score(fact_id), fact_id) for fact_id in fused if fact_id in fields]
-    scored.sort(key=lambda pair: (-pair[0], str(pair[1])))
+        if direct_names:
+            seeds = [(fact_id, weight) for fact_id, weight in seeds if anchored(fact_id)]
+        reached = _follow_links(conn, visible, clause, query, pool, seeds, fields, fused, bonus, settings)
+        if direct_names:
+            anchors.update(reached)
+    ranked_ids = sorted((fact_id for fact_id in fused if fact_id in fields), key=order)
+    scored = [(score(fact_id), fact_id) for fact_id in ranked_ids]
     chosen = _distinct(scored, fields) if distinct else scored
     top = chosen[:k]
     views = {view.id: view for view in fact_store.get_facts(conn, [fact_id for _, fact_id in top])}
     return [
-        SearchHit(fact=views[fact_id], score=score, matched_by=fused[fact_id].matched_by)
+        SearchHit(fact=views[fact_id], score=score, matched_by=fused[fact_id].matched_by, anchored=anchored(fact_id))
         for score, fact_id in top
         if fact_id in views
     ]

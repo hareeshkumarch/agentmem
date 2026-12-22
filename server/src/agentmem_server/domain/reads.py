@@ -11,6 +11,7 @@ class SearchHit(Model):
     fact: FactView
     score: float
     matched_by: list[str]
+    anchored: bool = False
 
 
 class SearchRequest(Input):

@@ -329,6 +329,21 @@ Its plan also showed Postgres compiling that query with JIT, which cost about 20
 
 Files: `latency-300k-dec22-before-*.json`, `latency-300k-dec22-after-*.json`.
 
+### Facts tied to the people named come first (Dec 22, later)
+
+Two-hop answers reached the results but rarely the top 10, because facts about other people sharing a first or last name ("Kofi Haddad 82" when the question names "Kofi Haddad 202") outscored them. When the name step resolves entities in the question, search now ranks first the facts whose subject is a named entity, or an entity reached from those facts by link expansion, or whose object is a named entity; everything else follows, each group by score. Link expansion then starts only from facts tied to the named entities, so it no longer follows links out of look-alikes. Every hit carries `anchored` to say which group it is in. `AGENTMEM_RETRIEVAL_ANCHOR_TO_NAMED_ENTITIES=false` turns this off.
+
+`multihop.py` on the same seed, 1,000 people, damping 0.7, k = 10, 200 questions each (`multihop-1000-anchoring-off.json`, `multihop-1000-anchoring-on.json`):
+
+| | Off | On |
+|---|---|---|
+| Two-hop answer in top 10 (two hops) | 1 | 200 (mean rank 8) |
+| One-hop answer in top 10 | 179 | 183 |
+| Direct answer first | 191 | 198 |
+| Search p50 (ms, two hops) | 27.4 | 26.9 |
+
+Recall on the 200 benchmark questions (20k facts) is identical with it off and on: precision at 10 0.6296, recall 1.0, reciprocal rank 0.9448, first hit right 0.8944. A wrong fuzzy name match would now push its facts to the front; the 0.6 similarity threshold and the rule that numbers in a name must appear in the question are what guard against that.
+
 ### Recall (`recall.py`)
 
 ```bash

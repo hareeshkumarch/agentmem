@@ -70,6 +70,7 @@ class SearchHit(_Model):
     fact: Fact
     score: float
     matched_by: list[str]
+    anchored: bool = False
 
 
 class SearchResult(_Model):

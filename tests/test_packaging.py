@@ -42,6 +42,15 @@ def test_each_package_has_the_metadata_pypi_needs(name, where):
     assert "Typing :: Typed" in project["classifiers"]  # type: ignore[operator]
     assert set(project["urls"]) >= {"Homepage", "Source", "Issues"}  # type: ignore[arg-type]
     assert (ROOT / folder / "src" / module / "py.typed").is_file()
+    assert project["license"] == "MIT"
+    assert project["license-files"] == ["LICENSE"]
+
+
+@pytest.mark.parametrize("folder", [folder for folder, _ in PACKAGES.values()])
+def test_each_package_ships_the_same_license_as_the_repository(folder):
+    root = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert root.startswith("MIT License")
+    assert (ROOT / folder / "LICENSE").read_text(encoding="utf-8") == root
 
 
 def test_every_package_shares_one_version():
@@ -106,6 +115,7 @@ def test_each_wheel_ships_its_module_and_type_marker(built: Path):
         assert f"{module}/__init__.py" in files
         assert f"{module}/py.typed" in files
         assert not any(item.startswith(("tests/", "benchmark/", "examples/")) for item in files)
+        assert any(item.endswith(".dist-info/licenses/LICENSE") for item in files)
 
 
 @needs_uv

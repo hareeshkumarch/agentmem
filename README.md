@@ -212,3 +212,7 @@ Tests create a throwaway database per run. They use `AGENTMEM_TEST_ADMIN_URL` wh
 - There is no read cache. `memory_version` cannot key one, and results depend on the clock (facts start and stop being current at their own times), so a cache would need per-project change tracking to stay correct.
 - No public end-to-end score yet (LoCoMo, LongMemEval). `benchmark/locomo.py` runs LoCoMo once a model API key is set.
 - Fact search uses iterative index scans on pgvector 0.8. Entity resolution's embedding lookup still over-fetches in rounds with a distance cut-off, because an iterative scan with a distance cut-off can walk far past the useful matches. On 0.8.1 at 64k entities it took 2.3 ms at the median and 17 ms at p95 for names already stored, and 2.3 / 2.7 ms for new names.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

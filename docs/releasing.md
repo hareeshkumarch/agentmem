@@ -12,7 +12,7 @@ The name `agentmem` on PyPI belongs to an unrelated project, which also installs
 
 ## Before the first release
 
-1. **Pick a license.** The repository has no license file, so a published package would be "all rights reserved" by default. Add a `LICENSE` file at the root and in `sdk/`, `server/` and `mcp/`, and add `license = "<SPDX id>"` and `license-files = ["LICENSE"]` under `[project]` in each `pyproject.toml`. MIT and Apache-2.0 are the common choices for libraries like this.
+1. **License.** The packages are MIT licensed. `LICENSE` at the root is the source; `sdk/`, `server/` and `mcp/` each hold a copy because a package can only ship files from its own folder, and `tests/test_packaging.py` checks that the copies match.
 2. **Create a PyPI account** at pypi.org and turn on two-factor authentication. TestPyPI (test.pypi.org) is a separate account if you want a dry run.
 3. **Check the names are still free**: `https://pypi.org/project/agentmem-store/`, `.../agentmem-store-server/` and `.../agentmem-store-mcp/` should show "Not Found".
 

@@ -3,6 +3,8 @@ name = "agentmem-store"
 version = "0.1.0"
 description = "Typed Python client for agentmem, a bitemporal memory store for LLM agents"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["llm", "agents", "memory", "bitemporal", "rag"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -26,11 +28,11 @@ Source = "https://github.com/hareeshkumarch/agentmem"
 Issues = "https://github.com/hareeshkumarch/agentmem/issues"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agentmem"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/agentmem", "README.md", "pyproject.toml"]
+include = ["LICENSE", "src/agentmem", "README.md", "pyproject.toml"]

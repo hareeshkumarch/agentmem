@@ -249,6 +249,26 @@ On the same machine the other steps took 19 ms (vector, pgvector 0.6 over-fetch 
 
 End to end the gain is 2 to 4 ms because the steps run at the same time and the vector and name steps are now the longest. The word table costs space: 598,720 rows and 136 MB at 100k facts.
 
+### Repeated runs and their spread (Dec 22)
+
+Every number above comes from a single run. `repeat.py` runs `latency.py` several times on freshly seeded databases, one seed per run, and reports the mean, standard deviation and range of each measure:
+
+```bash
+uv run python -m benchmark.repeat --runs 3 --facts 20000 --queries 500 --out benchmark/results/latency-20k-repeat3-dec22.json
+```
+
+`latency-20k-repeat3-dec22.json`, 3 runs (seeds 7, 8, 9), 20,000 facts each, hashing embedder, same machine:
+
+| Measure | Mean | Std dev | Range |
+|---|---|---|---|
+| Writes per second (8 writers) | 87.4 | 3.0 | 85.0 to 90.7 |
+| Write p50 / p95 (ms) | 91.0 / 141.3 | 3.5 / 1.5 | 87.2 to 94.2 / 140.4 to 142.9 |
+| Search p50 / p95 (ms) | 25.4 / 34.4 | 2.0 / 2.5 | 23.7 to 27.7 / 32.1 to 37.0 |
+| Context p50 / p95 (ms) | 27.3 / 34.9 | 1.2 / 1.7 | 26.6 to 28.6 / 33.5 to 36.8 |
+| Search with exact vectors p50 / p95 (ms) | 23.2 / 28.8 | 0.4 / 0.4 | 22.7 to 23.6 / 28.5 to 29.3 |
+
+On this machine a difference of about 3 ms in search median, or 5 per second in write throughput, is inside the run-to-run spread, so earlier single-run comparisons with gains that small do not show a real change. Three runs is still a small sample, and the spread on a shared or larger machine will differ.
+
 ### Recall (`recall.py`)
 
 ```bash

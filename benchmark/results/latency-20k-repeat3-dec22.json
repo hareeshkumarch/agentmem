@@ -1,0 +1,228 @@
+{
+  "recorded_at": "2026-12-22T08:32:26.614195+00:00",
+  "runs": 3,
+  "seeds": [
+    7,
+    8,
+    9
+  ],
+  "facts_written": 20000,
+  "embedder": "hashing:char3-4-5:d512",
+  "spread": {
+    "context.mean_ms": {
+      "mean": 27.87,
+      "stdev": 1.24,
+      "min": 26.96,
+      "max": 29.28
+    },
+    "context.p50_ms": {
+      "mean": 27.31,
+      "stdev": 1.16,
+      "min": 26.59,
+      "max": 28.64
+    },
+    "context.p95_ms": {
+      "mean": 34.93,
+      "stdev": 1.68,
+      "min": 33.51,
+      "max": 36.78
+    },
+    "context.p99_ms": {
+      "mean": 39.76,
+      "stdev": 1.68,
+      "min": 38.03,
+      "max": 41.39
+    },
+    "context_exact_vectors.mean_ms": {
+      "mean": 26.6,
+      "stdev": 0.4,
+      "min": 26.16,
+      "max": 26.95
+    },
+    "context_exact_vectors.p50_ms": {
+      "mean": 26.33,
+      "stdev": 0.27,
+      "min": 26.03,
+      "max": 26.55
+    },
+    "context_exact_vectors.p95_ms": {
+      "mean": 31.6,
+      "stdev": 1.33,
+      "min": 30.3,
+      "max": 32.96
+    },
+    "context_exact_vectors.p99_ms": {
+      "mean": 35.26,
+      "stdev": 1.53,
+      "min": 33.74,
+      "max": 36.79
+    },
+    "remember.mean_ms": {
+      "mean": 91.19,
+      "stdev": 2.98,
+      "min": 87.92,
+      "max": 93.75
+    },
+    "remember.p50_ms": {
+      "mean": 91.01,
+      "stdev": 3.51,
+      "min": 87.22,
+      "max": 94.15
+    },
+    "remember.p95_ms": {
+      "mean": 141.25,
+      "stdev": 1.45,
+      "min": 140.37,
+      "max": 142.93
+    },
+    "remember.p99_ms": {
+      "mean": 160.86,
+      "stdev": 3.98,
+      "min": 157.25,
+      "max": 165.13
+    },
+    "search.mean_ms": {
+      "mean": 26.09,
+      "stdev": 2.0,
+      "min": 24.45,
+      "max": 28.31
+    },
+    "search.p50_ms": {
+      "mean": 25.42,
+      "stdev": 2.04,
+      "min": 23.73,
+      "max": 27.68
+    },
+    "search.p95_ms": {
+      "mean": 34.36,
+      "stdev": 2.45,
+      "min": 32.1,
+      "max": 36.96
+    },
+    "search.p99_ms": {
+      "mean": 38.33,
+      "stdev": 3.08,
+      "min": 35.68,
+      "max": 41.71
+    },
+    "search_exact_vectors.mean_ms": {
+      "mean": 23.53,
+      "stdev": 0.21,
+      "min": 23.29,
+      "max": 23.68
+    },
+    "search_exact_vectors.p50_ms": {
+      "mean": 23.19,
+      "stdev": 0.42,
+      "min": 22.74,
+      "max": 23.57
+    },
+    "search_exact_vectors.p95_ms": {
+      "mean": 28.77,
+      "stdev": 0.44,
+      "min": 28.48,
+      "max": 29.28
+    },
+    "search_exact_vectors.p99_ms": {
+      "mean": 31.82,
+      "stdev": 1.38,
+      "min": 30.28,
+      "max": 32.96
+    },
+    "seed_seconds": {
+      "mean": 229.13,
+      "stdev": 7.61,
+      "min": 220.6,
+      "max": 235.2
+    },
+    "write_throughput_per_s": {
+      "mean": 87.37,
+      "stdev": 2.97,
+      "min": 85.0,
+      "max": 90.7
+    }
+  },
+  "per_run": [
+    {
+      "seed_seconds": 235.2,
+      "write_throughput_per_s": 85.0,
+      "remember.p50_ms": 94.15,
+      "remember.p95_ms": 140.37,
+      "remember.p99_ms": 157.25,
+      "remember.mean_ms": 93.75,
+      "search.p50_ms": 23.73,
+      "search.p95_ms": 32.1,
+      "search.p99_ms": 35.68,
+      "search.mean_ms": 24.45,
+      "context.p50_ms": 26.59,
+      "context.p95_ms": 33.51,
+      "context.p99_ms": 38.03,
+      "context.mean_ms": 26.96,
+      "search_exact_vectors.p50_ms": 23.57,
+      "search_exact_vectors.p95_ms": 28.48,
+      "search_exact_vectors.p99_ms": 30.28,
+      "search_exact_vectors.mean_ms": 23.61,
+      "context_exact_vectors.p50_ms": 26.41,
+      "context_exact_vectors.p95_ms": 31.53,
+      "context_exact_vectors.p99_ms": 35.25,
+      "context_exact_vectors.mean_ms": 26.7
+    },
+    {
+      "seed_seconds": 231.6,
+      "write_throughput_per_s": 86.4,
+      "remember.p50_ms": 91.66,
+      "remember.p95_ms": 142.93,
+      "remember.p99_ms": 165.13,
+      "remember.mean_ms": 91.91,
+      "search.p50_ms": 24.84,
+      "search.p95_ms": 34.03,
+      "search.p99_ms": 37.61,
+      "search.mean_ms": 25.5,
+      "context.p50_ms": 26.69,
+      "context.p95_ms": 34.49,
+      "context.p99_ms": 39.86,
+      "context.mean_ms": 27.38,
+      "search_exact_vectors.p50_ms": 22.74,
+      "search_exact_vectors.p95_ms": 28.56,
+      "search_exact_vectors.p99_ms": 32.96,
+      "search_exact_vectors.mean_ms": 23.29,
+      "context_exact_vectors.p50_ms": 26.55,
+      "context_exact_vectors.p95_ms": 32.96,
+      "context_exact_vectors.p99_ms": 36.79,
+      "context_exact_vectors.mean_ms": 26.95
+    },
+    {
+      "seed_seconds": 220.6,
+      "write_throughput_per_s": 90.7,
+      "remember.p50_ms": 87.22,
+      "remember.p95_ms": 140.46,
+      "remember.p99_ms": 160.21,
+      "remember.mean_ms": 87.92,
+      "search.p50_ms": 27.68,
+      "search.p95_ms": 36.96,
+      "search.p99_ms": 41.71,
+      "search.mean_ms": 28.31,
+      "context.p50_ms": 28.64,
+      "context.p95_ms": 36.78,
+      "context.p99_ms": 41.39,
+      "context.mean_ms": 29.28,
+      "search_exact_vectors.p50_ms": 23.26,
+      "search_exact_vectors.p95_ms": 29.28,
+      "search_exact_vectors.p99_ms": 32.22,
+      "search_exact_vectors.mean_ms": 23.68,
+      "context_exact_vectors.p50_ms": 26.03,
+      "context_exact_vectors.p95_ms": 30.3,
+      "context_exact_vectors.p99_ms": 33.74,
+      "context_exact_vectors.mean_ms": 26.16
+    }
+  ],
+  "environment": {
+    "cpu_count": 4,
+    "memory_gib": 15.7,
+    "machine": "x86_64",
+    "python": "3.13.18",
+    "postgres": "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)",
+    "pgvector": "0.8.1",
+    "postgres_on_same_host": true
+  }
+}

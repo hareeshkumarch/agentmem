@@ -48,3 +48,51 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agentmem
+          POSTGRES_PASSWORD: agentmem
+          POSTGRES_DB: agentmem
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentmem" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AGENTMEM_DATABASE_URL: postgresql://agentmem:agentmem@localhost:5432/agentmem
+      AGENTMEM_EMBEDDING_PROVIDER: hashing
+      AGENTMEM_RETRIEVAL_TOKEN_COUNTER: utf8-bytes
+      AGENTMEM_INSPECTOR_PASSWORD: e2e-only-passphrase-for-ci
+      AGENTMEM_INSPECTOR_SESSION_SECRET: e2e-only-session-secret-0123456789abcdef
+      E2E_PASSWORD: e2e-only-passphrase-for-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: inspector/package-lock.json
+      - run: npm ci
+        working-directory: inspector
+      - run: npx playwright install --with-deps chromium
+        working-directory: inspector
+      - run: npm run build
+        working-directory: inspector
+      - run: tools/e2e_stack.sh
+      - run: npm run test:e2e
+        working-directory: inspector
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: inspector-e2e
+          path: |
+            inspector/test-results
+            inspector/playwright-report
+            api.log
+            inspector.log

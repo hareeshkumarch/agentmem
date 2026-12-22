@@ -294,6 +294,7 @@ class RankFields:
     id: UUID
     confidence: float
     last_confirmed_at: datetime
+    subject_id: UUID
     object_entity_id: UUID | None
     sameness: tuple[Any, ...]
 
@@ -316,6 +317,7 @@ def rank_fields(conn: Connection, fact_ids: Sequence[UUID]) -> dict[UUID, RankFi
             id=row["id"],
             confidence=float(row["confidence"]),
             last_confirmed_at=row["last_confirmed_at"],
+            subject_id=row["subject_id"],
             object_entity_id=row["object_entity_id"],
             sameness=(
                 row["subject_id"],

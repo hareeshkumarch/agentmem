@@ -41,6 +41,7 @@ def seed(runtime: Runtime, project: Project, people: int, rng: random.Random) ->
     known: dict[str, dict[str, str]] = {}
     names = [person(index) for index in range(people)]
     managers = names[: max(1, people // 10)]
+    directors = names[: max(1, people // 100)]
     for name in names:
         record = {
             "lives_in": CITIES[rng.randrange(len(CITIES))],
@@ -48,6 +49,8 @@ def seed(runtime: Runtime, project: Project, people: int, rng: random.Random) ->
         }
         if name not in managers:
             record["reports_to"] = managers[rng.randrange(len(managers))]
+        elif name not in directors:
+            record["reports_to"] = directors[rng.randrange(len(directors))]
         known[name] = record
         for predicate, value in record.items():
             writes.remember(
@@ -75,6 +78,18 @@ def questions(known: dict[str, dict[str, str]], rng: random.Random, count: int) 
                     f"which company does the manager of {name} work at", manager, "works_at", known[manager]["works_at"]
                 )
             )
+    return asked
+
+
+def two_hop_questions(known: dict[str, dict[str, str]], rng: random.Random, count: int) -> list[Question]:
+    reporting = [name for name, record in known.items() if "reports_to" in known.get(record.get("reports_to", ""), {})]
+    asked: list[Question] = []
+    for _ in range(count):
+        name = reporting[rng.randrange(len(reporting))]
+        top = known[known[name]["reports_to"]]["reports_to"]
+        asked.append(
+            Question(f"where does the manager of the manager of {name} live", top, "lives_in", known[top]["lives_in"])
+        )
     return asked
 
 
@@ -124,8 +139,10 @@ def evaluate(reads: ReadService, project: Project, asked: Sequence[Question], k:
     }
 
 
-def reader(runtime: Runtime, link_seed_facts: int, link_damping: float) -> ReadService:
-    return ReadService(runtime.with_retrieval(link_seed_facts=link_seed_facts, link_damping=link_damping))
+def reader(runtime: Runtime, link_seed_facts: int, link_damping: float, link_hops: int) -> ReadService:
+    return ReadService(
+        runtime.with_retrieval(link_seed_facts=link_seed_facts, link_damping=link_damping, link_hops=link_hops)
+    )
 
 
 def run(args: argparse.Namespace) -> dict[str, object]:
@@ -156,14 +173,16 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             owner.autocommit = True
             owner.execute("VACUUM ANALYZE")
         asked = questions(known, rng, args.questions)
+        deeper = two_hop_questions(known, rng, args.questions)
         direct = direct_questions(known, rng, args.questions)
-        plain = reader(runtime, 0, 1.0)
+        plain = reader(runtime, 0, 1.0, 1)
         variants = {
-            f"damping {damping}": {
-                "one_hop": evaluate(reader(runtime, args.link_seed_facts, damping), project, asked, args.k),
-                "direct": evaluate(reader(runtime, args.link_seed_facts, damping), project, direct, args.k),
+            f"damping {damping}, hops {hops}": {
+                name: evaluate(reader(runtime, args.link_seed_facts, damping, hops), project, batch, args.k)
+                for name, batch in (("one_hop", asked), ("two_hop", deeper), ("direct", direct))
             }
             for damping in args.link_damping
+            for hops in args.link_hops
         }
         return {
             "recorded_at": datetime.now(UTC).isoformat(),
@@ -173,9 +192,11 @@ def run(args: argparse.Namespace) -> dict[str, object]:
             "link_seed_facts": args.link_seed_facts,
             "embedder": runtime.embedder.model_id,
             "one_hop_question": "an attribute of the person someone reports to, asked by the first person's name",
+            "two_hop_question": "where the manager of someone's manager lives, asked by the first person's name",
             "direct_question": "an attribute of the person named in the question",
             "without_links": {
                 "one_hop": evaluate(plain, project, asked, args.k),
+                "two_hop": evaluate(plain, project, deeper, args.k),
                 "direct": evaluate(plain, project, direct, args.k),
             },
             "with_links": variants,
@@ -187,13 +208,16 @@ def run(args: argparse.Namespace) -> dict[str, object]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="measure one-hop questions with and without following entity links")
+    parser = argparse.ArgumentParser(
+        description="measure one- and two-hop questions with and without following entity links"
+    )
     parser.add_argument("--admin-url", default="postgresql://agentmem:agentmem@localhost:5432/postgres")
     parser.add_argument("--people", type=int, default=1000)
     parser.add_argument("--questions", type=int, default=200)
     parser.add_argument("--k", type=int, default=10)
     parser.add_argument("--link-seed-facts", type=int, default=5)
     parser.add_argument("--link-damping", type=float, nargs="+", default=[0.7])
+    parser.add_argument("--link-hops", type=int, nargs="+", default=[1, 2])
     parser.add_argument("--seed", type=int, default=5)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()

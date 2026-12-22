@@ -72,6 +72,7 @@ class RetrievalSettings(BaseSettings):
     rrf_k: int = 60
     link_seed_facts: int = Field(default=5, ge=0)
     link_damping: float = Field(default=0.7, gt=0.0, le=1.0)
+    link_hops: int = Field(default=2, ge=1)
     confidence_weight: float = 0.005
     recency_weight: float = 0.005
     recency_half_life_days: float = 30.0

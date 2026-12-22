@@ -289,6 +289,20 @@ Recall on the 200 benchmark questions is identical before and after, and identic
 
 Limits: the floor assumes the background similarities are roughly normal. The `hashing` stand-in embedder is not: a stop-word query such as "the and of" can share hashed features with one fact and pass. A query that half the memory answers equally well ("works at" when half the facts are jobs) returns nothing, because no result stands out.
 
+### Following links more than one hop (Dec 22, later)
+
+Link expansion now repeats up to `AGENTMEM_RETRIEVAL_LINK_HOPS` times (default 2). Each hop takes the best `link_seed_facts` facts reached by the hop before, follows their entity objects to facts about those entities, and gives each fact reached the damping times the strength of the fact it came from, so a fact two hops away counts 0.49 of its seed. Entities already expanded, and the subjects of the seed facts, are not expanded again, so a reporting loop ends. Each hop is one query bounded by the candidate pool; the second hop added about 1 ms per search on 1,000 people.
+
+`multihop.py` now also gives managers a director and asks "where does the manager of the manager of X live" (`multihop-1000-two-hops-k10.json`, `multihop-1000-two-hops-k50.json`, 1,000 people, 2,990 facts, damping 0.7, 200 questions each):
+
+| | Two-hop answer in top 10 | Two-hop answer in top 50 (mean rank) | One-hop answer in top 10 | Direct answer first |
+|---|---|---|---|---|
+| Links off | 0 | 0 | 0 | 196 |
+| One hop | 0 | 8 (28.5) | 180 | 193 |
+| Two hops | 1 | 200 (25.7) | 180 | 192 |
+
+Two hops put the answer among the results every time, which is what a context call with a large k hands the model, but rarely in the top 10: facts about other people who share a first or last name with the person asked about rank above it. Ranking paths by the relation they follow is not built.
+
 ### Recall (`recall.py`)
 
 ```bash

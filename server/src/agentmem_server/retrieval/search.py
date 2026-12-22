@@ -4,6 +4,7 @@ import math
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence, Sized
 from datetime import datetime
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -222,6 +223,46 @@ def _without_chance_matches(
     return [fact_id for fact_id in ranked["vector"] if fact_id in lexical or fact_id in kept]
 
 
+def _follow_links(
+    conn: Connection,
+    visible: Sequence[UUID],
+    clause: fact_store.Clause,
+    query: str,
+    pool: int,
+    seeds: Sequence[tuple[UUID, float]],
+    fields: dict[UUID, fact_store.RankFields],
+    fused: dict[UUID, FusedCandidate],
+    bonus: dict[UUID, float],
+    settings: RetrievalSettings,
+) -> None:
+    expanded = {fields[fact_id].subject_id for fact_id, _ in seeds}
+    frontier = list(seeds)
+    for _ in range(settings.link_hops):
+        strength: dict[UUID, float] = {}
+        for fact_id, weight in frontier:
+            target = fields[fact_id].object_entity_id
+            if target is not None and target not in expanded and target not in strength:
+                strength[target] = weight
+        if not strength:
+            return
+        expanded.update(strength)
+        targets = sorted(strength, key=lambda entity: (-strength[entity], str(entity)))
+        linked = _traced_channel(
+            "linked",
+            partial(_linked_ranked, visible=visible, clause=clause, targets=targets, query=query, limit=pool),
+        )(conn)
+        fields.update(fact_store.rank_fields(conn, [fact_id for fact_id, _ in linked if fact_id not in fields]))
+        reached: list[tuple[UUID, float]] = []
+        for fact_id, subject_id in linked:
+            gained = settings.link_damping * strength[subject_id]
+            bonus[fact_id] = max(bonus.get(fact_id, 0.0), gained)
+            candidate = fused.setdefault(fact_id, FusedCandidate(fact_id))
+            if "linked" not in candidate.matched_by:
+                candidate.matched_by.append("linked")
+            reached.append((fact_id, gained))
+        frontier = sorted(reached, key=lambda pair: -pair[1])[: settings.link_seed_facts]
+
+
 def _traced_channel[T: Sized](name: str, task: Callable[[Connection], T]) -> Callable[[Connection], T]:
     def run_channel(channel: Connection) -> T:
         with tracer.start_as_current_span("agentmem.search.channel") as span:
@@ -323,20 +364,8 @@ def search_facts(
 
     if settings.link_seed_facts > 0:
         ordered = sorted((fact_id for fact_id in fused if fact_id in fields), key=lambda fid: (-score(fid), str(fid)))
-        strength: dict[UUID, float] = {}
-        for fact_id in ordered[: settings.link_seed_facts]:
-            target = fields[fact_id].object_entity_id
-            if target is not None and target not in strength:
-                strength[target] = fused[fact_id].rrf
-        if strength:
-            targets = list(strength)
-            linked = _traced_channel(
-                "linked", lambda channel: _linked_ranked(channel, visible, clause, targets, query, pool)
-            )(conn)
-            for fact_id, subject_id in linked:
-                bonus[fact_id] = max(bonus.get(fact_id, 0.0), settings.link_damping * strength[subject_id])
-                fused.setdefault(fact_id, FusedCandidate(fact_id)).matched_by.append("linked")
-            fields.update(fact_store.rank_fields(conn, [fact_id for fact_id, _ in linked if fact_id not in fields]))
+        seeds = [(fact_id, fused[fact_id].rrf) for fact_id in ordered[: settings.link_seed_facts]]
+        _follow_links(conn, visible, clause, query, pool, seeds, fields, fused, bonus, settings)
     scored = [(score(fact_id), fact_id) for fact_id in fused if fact_id in fields]
     scored.sort(key=lambda pair: (-pair[0], str(pair[1])))
     chosen = _distinct(scored, fields) if distinct else scored

@@ -5,7 +5,7 @@ from datetime import datetime
 from pydantic import Field, field_validator
 
 from agentmem_server.domain.enums import ClaimOrigin
-from agentmem_server.domain.models import Model
+from agentmem_server.domain.models import Input, Model
 from agentmem_server.domain.values import normalize_identifier
 
 
@@ -16,7 +16,7 @@ def _names(values: list[str] | None) -> list[str] | None:
     return list(dict.fromkeys(name for name in cleaned if name))
 
 
-class AdmissionPolicy(Model):
+class AdmissionPolicy(Input):
     min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     store_inferred: bool | None = None
     allowed_predicates: list[str] | None = Field(default=None, max_length=1000)

@@ -19,7 +19,7 @@ from agentmem_server.api.schemas import (
     SearchBody,
 )
 from agentmem_server.domain.enums import FactStatus
-from agentmem_server.domain.models import EpisodeView, FactView, WriteResult
+from agentmem_server.domain.models import EpisodeView, FactView, NulFree, WriteResult
 from agentmem_server.domain.reads import ContextRequest, ContextResponse, SearchRequest, SearchResponse
 from agentmem_server.domain.writes import BatchResult
 
@@ -40,7 +40,7 @@ def episodes(
     services: ServicesDep,
     project: ProjectDep,
     scope: ScopeQueryDep,
-    run_id: str | None = None,
+    run_id: NulFree | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[EpisodeView]:
@@ -81,7 +81,7 @@ def facts(
     scope: ScopeQueryDep,
     time: TimeQueryDep,
     entity_id: UUID | None = None,
-    predicate: str | None = None,
+    predicate: NulFree | None = None,
     status: Annotated[list[FactStatus] | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,

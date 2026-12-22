@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from agentmem_server import telemetry
 from agentmem_server.api.deps import Services
 from agentmem_server.api.errors import install_error_handlers
+from agentmem_server.api.limits import BodySizeLimit
 from agentmem_server.api.routes import (
     changes,
     entities,
@@ -95,6 +96,7 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
             allow_headers=["*"],
         )
 
+    app.add_middleware(BodySizeLimit, max_bytes=active.settings.max_request_bytes)
     install_error_handlers(app)
 
     @app.get("/health")

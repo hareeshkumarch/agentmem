@@ -10,6 +10,7 @@ from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.api.schemas import EpisodeBody
 from agentmem_server.domain.jobs import JobStatus, JobView
+from agentmem_server.domain.models import NulFree
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
@@ -33,7 +34,7 @@ def jobs(
     services: ServicesDep,
     project: ProjectDep,
     job_status: Annotated[list[JobStatus] | None, Query(alias="status")] = None,
-    run_id: str | None = None,
+    run_id: NulFree | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[JobView]:

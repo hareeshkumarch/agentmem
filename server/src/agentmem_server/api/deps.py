@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Annotated
 
@@ -8,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 
 from agentmem_server.domain.errors import AuthenticationError, RateLimitedError, ValidationFailedError
-from agentmem_server.domain.models import ScopeRef, TimeFilter
+from agentmem_server.domain.models import Model, ScopeRef, TimeFilter
 from agentmem_server.services.browse import BrowseService
 from agentmem_server.services.changes import ChangeService
 from agentmem_server.services.entities import EntityService
@@ -99,12 +100,21 @@ def get_context(
 ContextDep = Annotated[WriteContext, Depends(get_context)]
 
 
+def _query_model[T: Model](build: Callable[[], T]) -> T:
+    try:
+        return build()
+    except ValidationError as exc:
+        raise RequestValidationError(
+            [{**error, "loc": ("query", *error["loc"])} for error in exc.errors(include_url=False)]
+        ) from exc
+
+
 def get_scope_query(
     user: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     agent: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     session: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
 ) -> ScopeRef:
-    return ScopeRef(user=user, agent=agent, session=session)
+    return _query_model(lambda: ScopeRef(user=user, agent=agent, session=session))
 
 
 ScopeQueryDep = Annotated[ScopeRef, Depends(get_scope_query)]
@@ -113,12 +123,7 @@ ScopeQueryDep = Annotated[ScopeRef, Depends(get_scope_query)]
 def get_time_query(
     as_of: datetime | None = None, known_at: datetime | None = None, include_history: bool = False
 ) -> TimeFilter:
-    try:
-        return TimeFilter(as_of=as_of, known_at=known_at, include_history=include_history)
-    except ValidationError as exc:
-        raise RequestValidationError(
-            [{**error, "loc": ("query", *error["loc"])} for error in exc.errors(include_url=False)]
-        ) from exc
+    return _query_model(lambda: TimeFilter(as_of=as_of, known_at=known_at, include_history=include_history))
 
 
 TimeQueryDep = Annotated[TimeFilter, Depends(get_time_query)]

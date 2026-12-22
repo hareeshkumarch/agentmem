@@ -126,6 +126,7 @@ Everything is set through `AGENTMEM_*` environment variables (see `server/src/ag
 | `AGENTMEM_TELEMETRY_EXPORTER` | `none` | `otlp` sends OpenTelemetry traces to the endpoint in the standard `OTEL_EXPORTER_OTLP_*` variables, `console` prints them. Needs the `otel` extra (included in the Docker image). See Tracing below |
 | `AGENTMEM_RATE_LIMIT_REQUESTS_PER_MINUTE` | `0` (off) | Per-project token bucket kept in Postgres, so it holds across API processes; `AGENTMEM_RATE_LIMIT_BURST` (default 60) sets the bucket size. Refused requests get 429 with `Retry-After`, which the SDK waits for (capped by `RetryPolicy.max_wait_seconds`) |
 | `AGENTMEM_IDEMPOTENCY_RETENTION_HOURS` | `24` | How long a stored response answers retries; `POST /v1/maintenance/expire` purges older keys |
+| `AGENTMEM_MAX_REQUEST_BYTES` | `16777216` (16 MiB) | Larger request bodies get 413. Text fields refuse NUL characters, numbers must be finite, scalar values are capped at 4,000 characters and blank user, agent or session names are refused, all with 422 |
 
 ## Project isolation in Postgres
 

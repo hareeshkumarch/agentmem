@@ -9,7 +9,7 @@ from agentmem_server.api.deps import ProjectDep, ScopeQueryDep, ServicesDep
 from agentmem_server.api.errors import ERROR_RESPONSES
 from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.inspection import FactHistory, FactProvenance, RunSummary, StepView
-from agentmem_server.domain.models import OperationView, ScopeView
+from agentmem_server.domain.models import NulFree, OperationView, ScopeView
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
@@ -34,8 +34,8 @@ def operations(
     services: ServicesDep,
     project: ProjectDep,
     kind: OperationKind | None = None,
-    run_id: str | None = None,
-    rule: str | None = None,
+    run_id: NulFree | None = None,
+    rule: NulFree | None = None,
     fact_id: UUID | None = None,
     before_seq: int | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 100,
@@ -56,7 +56,7 @@ def runs(
     services: ServicesDep,
     project: ProjectDep,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
-    parent: Annotated[str | None, Query(max_length=200)] = None,
+    parent: Annotated[NulFree | None, Query(max_length=200)] = None,
 ) -> list[RunSummary]:
     return services.inspect.runs(project, limit, parent)
 

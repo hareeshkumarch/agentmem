@@ -11,7 +11,7 @@ from agentmem_server.api.idempotency import WriteContextDep, run_once
 from agentmem_server.api.schemas import MergeBody
 from agentmem_server.domain.entities import EntityCandidate, MergeResult, SplitResult
 from agentmem_server.domain.inspection import EntityTimeline
-from agentmem_server.domain.models import EntityView
+from agentmem_server.domain.models import EntityView, NulFree
 
 router = APIRouter(prefix="/v1", responses=ERROR_RESPONSES)
 
@@ -21,7 +21,7 @@ def entities(
     services: ServicesDep,
     project: ProjectDep,
     scope: ScopeQueryDep,
-    q: str | None = None,
+    q: NulFree | None = None,
     limit: Annotated[int, Query(ge=1, le=1000)] = 200,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> list[EntityView]:

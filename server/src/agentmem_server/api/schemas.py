@@ -7,37 +7,37 @@ from pydantic import Field
 from agentmem_server.domain.enums import ScopeKind
 from agentmem_server.domain.erasure import EraseRequest
 from agentmem_server.domain.inputs import CorrectionInput, EpisodeInput, FactInput, RetractionInput
-from agentmem_server.domain.models import Model, ScopeRef
+from agentmem_server.domain.models import Input, Model, ScopeRef
 from agentmem_server.domain.reads import ContextRequest, SearchRequest
 
 
-class EpisodeBody(Model):
+class EpisodeBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     episode: EpisodeInput
 
 
-class FactBody(Model):
+class FactBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     fact: FactInput
 
 
-class BatchBody(Model):
+class BatchBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     facts: list[FactInput] = Field(min_length=1)
     atomic: bool = True
 
 
-class PublishBody(Model):
+class PublishBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     to: ScopeKind
 
 
-class CorrectionBody(Model):
+class CorrectionBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     correction: CorrectionInput
 
 
-class RetractionBody(Model):
+class RetractionBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     retraction: RetractionInput = Field(default_factory=RetractionInput)
 
@@ -62,7 +62,7 @@ class ProjectInfo(Model):
     token_counter: str
 
 
-class MergeBody(Model):
+class MergeBody(Input):
     scope: ScopeRef = Field(default_factory=ScopeRef)
     into: UUID
 

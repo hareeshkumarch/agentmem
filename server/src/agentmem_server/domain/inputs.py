@@ -1,20 +1,20 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from agentmem_server.domain.enums import Cardinality, ClaimOrigin, EpisodeKind, TimePrecision, ValueType
-from agentmem_server.domain.models import Model
+from agentmem_server.domain.models import Input
 
 
-class ObjectInput(Model):
+class ObjectInput(Input):
     entity: str | None = Field(default=None, min_length=1, max_length=500)
     entity_id: UUID | None = None
     entity_type: str | None = Field(default=None, max_length=100)
-    value: str | float | bool | None = None
+    value: Annotated[str, Field(max_length=4000)] | float | bool | None = None
     value_type: ValueType | None = None
 
     @model_validator(mode="after")
@@ -27,7 +27,7 @@ class ObjectInput(Model):
         return self
 
 
-class FactInput(Model):
+class FactInput(Input):
     subject: str | None = Field(default=None, min_length=1, max_length=500)
     subject_id: UUID | None = None
     subject_type: str | None = Field(default=None, max_length=100)
@@ -54,7 +54,7 @@ class FactInput(Model):
         return self
 
 
-class CorrectionInput(Model):
+class CorrectionInput(Input):
     object: ObjectInput
     statement: str | None = Field(default=None, min_length=1, max_length=4000)
     valid_from: datetime | None = None
@@ -66,14 +66,14 @@ class CorrectionInput(Model):
     allow_erased: bool = False
 
 
-class RetractionInput(Model):
+class RetractionInput(Input):
     reason: str = Field(default="", max_length=2000)
     source_kind: EpisodeKind = EpisodeKind.USER_MESSAGE
     source_text: str | None = Field(default=None, min_length=1, max_length=100_000)
     author: str | None = Field(default=None, max_length=200)
 
 
-class EpisodeInput(Model):
+class EpisodeInput(Input):
     kind: EpisodeKind
     content: str = Field(min_length=1, max_length=200_000)
     author: str | None = Field(default=None, max_length=200)
@@ -83,14 +83,14 @@ class EpisodeInput(Model):
     allow_erased: bool = False
 
 
-class PredicateInput(Model):
+class PredicateInput(Input):
     name: str = Field(min_length=1, max_length=200)
     cardinality: Cardinality
     ttl_seconds: float | None = Field(default=None, gt=0)
     description: str = Field(default="", max_length=2000)
 
 
-class PredicatePatch(Model):
+class PredicatePatch(Input):
     cardinality: Cardinality | None = None
     ttl_seconds: float | None = Field(default=None, gt=0)
     clear_ttl: bool = False

@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from agentmem_server.domain.enums import (
     Cardinality,
@@ -26,10 +26,48 @@ class Model(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-class ScopeRef(Model):
+def _reject_nul(value: object) -> None:
+    if isinstance(value, str):
+        if "\x00" in value:
+            raise ValueError("text cannot contain NUL characters")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            _reject_nul(key)
+            _reject_nul(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            _reject_nul(item)
+
+
+def no_nul(value: str) -> str:
+    _reject_nul(value)
+    return value
+
+
+NulFree = Annotated[str, AfterValidator(no_nul)]
+
+
+class Input(Model):
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_nul(cls, data: Any) -> Any:
+        _reject_nul(data)
+        return data
+
+
+class ScopeRef(Input):
     user: str | None = Field(default=None, min_length=1, max_length=200)
     agent: str | None = Field(default=None, min_length=1, max_length=200)
     session: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @field_validator("user", "agent", "session")
+    @classmethod
+    def _not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("scope names cannot be blank")
+        return value
 
     def segments(self) -> list[tuple[ScopeKind, str]]:
         ordered = (
@@ -164,7 +202,7 @@ class WriteResult(Model):
     skipped: list[str] = Field(default_factory=list)
 
 
-class TimeFilter(Model):
+class TimeFilter(Input):
     as_of: datetime | None = None
     known_at: datetime | None = None
     include_history: bool = False
@@ -181,7 +219,7 @@ class TimeFilter(Model):
         return self
 
 
-class FactFilter(Model):
+class FactFilter(Input):
     predicates: list[str] | None = Field(default=None, max_length=100)
     entity_ids: list[UUID] | None = Field(default=None, max_length=100)
     statuses: list[FactStatus] | None = None

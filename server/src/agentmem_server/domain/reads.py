@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from agentmem_server.domain.models import FactFilter, FactView, Model, TimeFilter
+from agentmem_server.domain.models import FactFilter, FactView, Input, Model, TimeFilter
 
 
 class SearchHit(Model):
@@ -13,7 +13,7 @@ class SearchHit(Model):
     matched_by: list[str]
 
 
-class SearchRequest(Model):
+class SearchRequest(Input):
     query: str = Field(min_length=1, max_length=10_000)
     time: TimeFilter = Field(default_factory=TimeFilter)
     k: int | None = Field(default=None, ge=1)
@@ -27,7 +27,7 @@ class SearchResponse(Model):
     degraded: list[str] = Field(default_factory=list)
 
 
-class ContextRequest(Model):
+class ContextRequest(Input):
     query: str = Field(min_length=1, max_length=10_000)
     time: TimeFilter = Field(default_factory=TimeFilter)
     token_budget: int = Field(ge=1, le=200_000)

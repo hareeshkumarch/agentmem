@@ -7,10 +7,10 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from agentmem_server.domain.enums import EraseTargetKind
-from agentmem_server.domain.models import Model
+from agentmem_server.domain.models import Input, Model
 
 
-class EraseRequest(Model):
+class EraseRequest(Input):
     target: EraseTargetKind
     fact_id: UUID | None = None
     entity_id: UUID | None = None

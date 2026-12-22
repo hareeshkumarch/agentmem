@@ -27,16 +27,22 @@ def _headers(api_key: str | None, actor: str | None) -> dict[str, str]:
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     if actor:
-        headers["X-Agentmem-Actor"] = actor
+        headers["X-Agentmem-Actor"] = _header_text("actor", actor)
     return headers
+
+
+def _header_text(name: str, value: str) -> str:
+    if not value.isascii() or not value.isprintable():
+        raise ValueError(f"{name} {value!r} must use printable ASCII characters, because it travels in an HTTP header")
+    return value
 
 
 def _run_headers(run_id: str | None, step: int | None, parent_run_id: str | None = None) -> dict[str, str]:
     headers: dict[str, str] = {}
     if run_id is not None:
-        headers["X-Agentmem-Run"] = run_id
+        headers["X-Agentmem-Run"] = _header_text("run id", run_id)
     if parent_run_id is not None:
-        headers["X-Agentmem-Parent-Run"] = parent_run_id
+        headers["X-Agentmem-Parent-Run"] = _header_text("parent run id", parent_run_id)
     if step is not None:
         headers["X-Agentmem-Step"] = str(step)
     return headers

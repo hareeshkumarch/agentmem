@@ -31,6 +31,17 @@ Machine: 4 CPUs, 15.7 GiB RAM, x86_64, Postgres 16.16 with pgvector 0.6.0 on the
 | `latency-100k-name-index.json` (HNSW), same database after migrations 0013 and 0014 | | | | | 53 / 85 / 148 | 55 / 63 / 70 |
 | same data, exact vectors | | | | | 72 / 85 / 96 | 74 / 89 / 95 |
 
+### Strict review changes at 20k facts (Dec 22)
+
+The review on Dec 22 changed how search splits query words (now in Postgres, the same way stored statements are split), added a pass that keeps facts holding every rare query word, required whole-word matches for one- to three-letter names, and counted context lines once instead of re-rendering the block for every candidate. To check the cost, 20,000 facts were seeded once with the code before the review (`--keep`), then read three times with the old code and three times with the new code on that same database, alternating. Milliseconds, p50 / p95:
+
+| Code | Search (three runs) | Context (three runs) | Search with exact vectors (p50) |
+|---|---|---|---|
+| before | 32.1 / 40.8, 32.5 / 42.9, 31.7 / 42.2 | 35.5 / 42.4, 34.9 / 41.4, 34.1 / 40.9 | 39.9, 39.3, 37.7 |
+| after | 32.4 / 42.4, 33.5 / 41.5, 32.4 / 39.3 | 34.2 / 40.4, 36.5 / 43.0, 34.2 / 40.7 | 38.7, 39.2, 38.2 |
+
+The difference is inside the run-to-run spread. `recall.py` on the same database scored identically before and after (precision at 10 0.630, top hit relevant 0.916, mean reciprocal rank 0.957 over 142 answerable questions), so the changes did not move answer quality on this synthetic data either. The synthetic questions contain no dotted words, other scripts or short names, which is where the changes matter; those cases are covered by `tests/test_strict_search.py` instead.
+
 ### Search speed-up at 100k facts (Dec 20)
 
 `latency-100k-before.json` was seeded fresh with the code at d53fce8, kept, and then measured again with each change on the same database. Search times, p50 / p95 in milliseconds:

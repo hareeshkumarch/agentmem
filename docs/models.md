@@ -57,7 +57,17 @@ Pick the model before you load data you care about. Vectors are stored per model
 - new facts get vectors from the new model and are found as usual
 - facts stored earlier have no vector for the new model, so the meaning-based channel cannot find them. The full-text and entity-name channels still can, and switching back brings their vectors back
 
-There is no command yet that re-embeds existing facts with a new model.
+`agentmem-server reembed` fills the gap. Run it with the new model configured, the same way you run the server:
+
+```bash
+agentmem-server reembed --check          # how many facts, entities and predicates have vectors for this model
+agentmem-server reembed                  # add the missing vectors, project by project, then rebuild the index
+agentmem-server reembed --project demo --batch 128 --drop-old
+```
+
+It works in batches and can be stopped and run again at any time: each batch only picks rows that still lack a vector for the current model, and an erased fact is never given one back. `--drop-old` removes vectors made by other models once the new ones are in, which frees space but makes switching back need another run. Facts written while it runs get vectors from the new model as usual.
+
+If a provider starts returning vectors of a different length under the same model name, the server refuses them with `provider_error` rather than storing a mix. Give the new model its own name (for example set `AGENTMEM_EMBEDDING_DIMENSIONS`), then run `reembed`.
 
 ## Extraction
 

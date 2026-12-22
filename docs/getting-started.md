@@ -114,7 +114,7 @@ uv run agentmem-server migrate
 uv run agentmem-server serve              # 127.0.0.1:8000; add --host 0.0.0.0 to listen on all interfaces
 ```
 
-`agentmem-server` reads `.env` from the directory you run it in, and real environment variables win over the file. Other commands: `create-project`, `revoke-key`, `index` (build the vector index now instead of in the background) and `worker` (run background job workers in their own process).
+`agentmem-server` reads `.env` from the directory you run it in, and real environment variables win over the file. Other commands: `create-project`, `revoke-key`, `index` (build the vector index now instead of in the background), `reembed` (give existing facts vectors from a newly configured embedding model) and `worker` (run background job workers in their own process). The server logs a warning at startup for any `AGENTMEM_` variable it does not recognise, which catches misspelt settings.
 
 ## 3. Create a project and an API key
 

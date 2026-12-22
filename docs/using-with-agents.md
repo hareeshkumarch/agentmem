@@ -332,7 +332,7 @@ mem forget "Dr. Rao" --yes                        # erases it, with a verified r
 
 - Default embeddings in tests and published numbers are the `hashing` stand-in; with a real model, add its time per query.
 - No real model's extraction has been scored yet, and there is no LoCoMo or LongMemEval score yet ([models.md](models.md#what-has-and-has-not-been-measured)).
-- Changing the embedding model leaves earlier facts reachable only by text and names until they are re-embedded, and there is no re-embed command yet.
+- Changing the embedding model leaves earlier facts reachable only by text and names until you run `agentmem-server reembed` ([models.md](models.md#changing-the-embedding-model-later)).
 - Sized for one Postgres with about 100,000 facts per project; searches take tens of milliseconds there with the hashing embedder and grow with the data.
 - Two people with the same name are kept apart only when the extractor marks them as different; otherwise one name is one person until you split or keep them apart in the inspector.
 - The README's [Honest limits](../README.md#honest-limits) section has the full list.

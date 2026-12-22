@@ -61,7 +61,7 @@ def runs(
     return services.inspect.runs(project, limit, parent)
 
 
-@router.get("/runs/{run_id}/steps/{step}", response_model=StepView)
+@router.get("/runs/{run_id:path}/steps/{step}", response_model=StepView)
 def run_step(
     run_id: Annotated[NulFree, Path(max_length=200)],
     step: Annotated[int, Path(ge=0, le=2**31 - 1)],

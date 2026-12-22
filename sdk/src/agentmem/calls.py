@@ -147,6 +147,10 @@ def set_policy(body: Mapping[str, Any]) -> Call:
     return Call("PUT", "/v1/policy", models.Policy, json=dict(body))
 
 
+def project() -> Call:
+    return Call("GET", "/v1/project", models.ProjectInfo)
+
+
 def memory_version() -> Call:
     return Call("GET", "/v1/version", models.Version)
 

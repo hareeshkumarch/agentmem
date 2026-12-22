@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, "wip/**"]
+    branches: [main, "wip/**", "claude/**"]
   pull_request:
 
 jobs:
@@ -28,7 +28,7 @@ jobs:
       - run: uv run python tools/check_rules.py
       - run: uv run ruff format --check .
       - run: uv run ruff check .
-      - run: uv run mypy server/src sdk/src mcp/src benchmark
+      - run: uv run mypy server/src sdk/src mcp/src benchmark examples
       - run: uv run pytest -q
 
   python-container:
@@ -107,3 +107,34 @@ jobs:
             inspector.log
       - if: always()
         run: tools/e2e_stop.sh
+
+  docker:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.yml:deploy/compose.prod.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync
+      - run: cp .env.example .env && sed -i 's/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=ci-only-password/' .env
+      - run: docker compose up -d --build
+      - run: |
+          for _ in $(seq 1 120); do curl -sf http://127.0.0.1:8000/health && exit 0; sleep 2; done
+          exit 1
+      - run: |
+          key=$(docker compose exec -T api uv run --no-dev agentmem-server create-project ci | awk '/^api key:/ {print $3}')
+          echo "::add-mask::$key"
+          echo "AGENTMEM_API_KEY=$key" >> "$GITHUB_ENV"
+      - run: uv run python examples/quickstart.py | tee quickstart.txt
+      - run: |
+          grep -qx "now: Asha lives in Hyderabad" quickstart.txt
+          grep -qx "on 2026-11-01: Asha lives in Pune" quickstart.txt
+      - run: |
+          printf 'I moved to Hyderabad\nWhere do I live?\n\n' | uv run python examples/agent_loop.py
+      - run: |
+          uv run python examples/personal_memory.py note Me lives_in Hyderabad --entity --one --since 2026-12-02
+          uv run python examples/personal_memory.py ask "where do I live?" | grep -q "Me lives in Hyderabad"
+      - run: ./examples/http_quickstart.sh
+      - if: always()
+        run: docker compose logs

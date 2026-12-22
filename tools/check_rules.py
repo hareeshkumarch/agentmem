@@ -4,7 +4,7 @@ import ast
 import sys
 from pathlib import Path
 
-ROOTS = ("server/src", "sdk/src", "mcp/src", "tests", "tools", "benchmark")
+ROOTS = ("server/src", "sdk/src", "mcp/src", "tests", "tools", "benchmark", "examples")
 BANNED_MODULES = {"re", "regex"}
 
 

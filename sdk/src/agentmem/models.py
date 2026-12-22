@@ -322,6 +322,14 @@ class RunSummary(_Model):
     operations: int
 
 
+class ProjectInfo(_Model):
+    id: UUID
+    name: str
+    embedding_model: str
+    extraction: str | None
+    token_counter: str
+
+
 class Policy(_Model):
     version: int
     policy: dict[str, Any]

@@ -8,9 +8,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentmem_server.domain.enums import EpisodeKind
 
+ENV_FILE = ".env"
+
 
 class EmbeddingSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_EMBEDDING_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_EMBEDDING_", env_file=ENV_FILE, extra="ignore")
 
     provider: Literal["fastembed", "openai_compatible", "hashing"] = "fastembed"
     model: str = "BAAI/bge-small-en-v1.5"
@@ -24,7 +26,7 @@ class EmbeddingSettings(BaseSettings):
 
 
 class ExtractionSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_EXTRACTION_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_EXTRACTION_", env_file=ENV_FILE, extra="ignore")
 
     provider: Literal["none", "anthropic", "openai_compatible"] = "none"
     model: str = "claude-opus-5-5"
@@ -42,7 +44,7 @@ class ExtractionSettings(BaseSettings):
 
 
 class ResolutionSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RESOLUTION_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RESOLUTION_", env_file=ENV_FILE, extra="ignore")
 
     entity_trigram_threshold: float = 0.6
     entity_embedding_threshold: float = 0.88
@@ -66,7 +68,7 @@ class ResolutionSettings(BaseSettings):
 
 
 class RetrievalSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RETRIEVAL_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RETRIEVAL_", env_file=ENV_FILE, extra="ignore")
 
     candidate_pool: int = 50
     rrf_k: int = 60
@@ -105,7 +107,7 @@ class RetrievalSettings(BaseSettings):
 
 
 class JobSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_JOBS_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_JOBS_", env_file=ENV_FILE, extra="ignore")
 
     workers: int = Field(default=1, ge=0, le=32)
     max_attempts: int = Field(default=5, ge=1, le=50)
@@ -123,7 +125,7 @@ class JobSettings(BaseSettings):
 
 
 class EraseSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_ERASE_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_ERASE_", env_file=ENV_FILE, extra="ignore")
 
     vector_probe_threshold: float = 0.97
     redaction_fill: str = Field(default="\u2588", min_length=1, max_length=1)
@@ -131,7 +133,7 @@ class EraseSettings(BaseSettings):
 
 
 class TelemetrySettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_TELEMETRY_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_TELEMETRY_", env_file=ENV_FILE, extra="ignore")
 
     exporter: Literal["none", "otlp", "console"] = "none"
     service_name: str = "agentmem"
@@ -139,14 +141,14 @@ class TelemetrySettings(BaseSettings):
 
 
 class RateLimitSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RATE_LIMIT_", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_RATE_LIMIT_", env_file=ENV_FILE, extra="ignore")
 
     requests_per_minute: float = Field(default=0.0, ge=0)
     burst: int = Field(default=60, ge=1)
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="AGENTMEM_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENTMEM_", env_file=ENV_FILE, extra="ignore")
 
     database_url: str = "postgresql://agentmem:agentmem@localhost:5432/agentmem"
     pool_min_size: int = 1

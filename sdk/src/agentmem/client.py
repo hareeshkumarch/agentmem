@@ -157,6 +157,10 @@ class _Operations(ABC):
         result: models.Policy = self._execute(calls.set_policy(policy))
         return result
 
+    def project(self) -> models.ProjectInfo:
+        result: models.ProjectInfo = self._execute(calls.project())
+        return result
+
     def memory_version(self) -> str:
         result: models.Version = self._execute(calls.memory_version())
         return result.memory_version

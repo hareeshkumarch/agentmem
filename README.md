@@ -28,24 +28,49 @@ A memory store for LLM agents where every fact knows when it was true, when the 
 | `tests/` | Unit, integration, property (Hypothesis), API, SDK and MCP tests against real Postgres |
 | `tools/check_rules.py` | AST check that no Python file imports `re` or contains a docstring |
 | `benchmark/` | Latency harness, drift evaluation and a like-for-like Mem0 run, with recorded results ([benchmark/README.md](benchmark/README.md)) |
+| `examples/` | Runnable examples, tested by `tests/test_examples.py` ([examples/README.md](examples/README.md)) |
+| `deploy/compose.prod.yml` | Production override for Docker Compose ([docs/deploy.md](docs/deploy.md)) |
+| `docs/` | Getting started, agents and personal use, models, deployment |
 | `docs/comparison.md` | How agentmem compares with Mem0, Zep/Graphiti, Letta, LangMem and Cognee, and what to do next ([docs/comparison.md](docs/comparison.md)) |
 | `tools/inspector_smoke.py` | Seeds a project through the SDK and calls every inspector action and page through the inspector's proxy |
 
+## Get started
+
+| Guide | What it covers |
+|---|---|
+| [docs/getting-started.md](docs/getting-started.md) | Prerequisites, cloning, running with Docker Compose or a local Postgres, API keys, first memories, the inspector, tests, troubleshooting |
+| [docs/using-with-agents.md](docs/using-with-agents.md) | Wiring memory into an agent loop, scopes, writing and reading, corrections and erase, runs and steps, memory as tools, MCP clients, multi-agent setups, personal-use and agent-development recipes, security |
+| [docs/models.md](docs/models.md) | Choosing embedding and extraction models (local, OpenAI-compatible, Anthropic, offline) and what has and has not been measured |
+| [docs/deploy.md](docs/deploy.md) | A production Docker Compose setup, HTTPS, backups and restore, upgrades, managed Postgres, container platforms, scaling |
+| [examples/](examples/README.md) | Runnable scripts: a quick tour, an agent loop, a personal memory CLI and a `curl` walk-through, all tested in CI |
+
 ## Quick start
 
+No model API key is needed for this.
+
 ```bash
-cp .env.example .env        # set ANTHROPIC_API_KEY for extraction
-docker compose up -d
+git clone --branch main https://github.com/hareeshkumarch/agentmem.git
+cd agentmem
+cp .env.example .env
+docker compose up -d --build
 docker compose exec api uv run agentmem-server create-project demo   # prints an API key once
+
+export AGENTMEM_API_KEY=am_...
+uv sync
+uv run python examples/quickstart.py
 ```
 
+The SDK is not on PyPI (`pip install agentmem` installs an unrelated package); install it in your own project with `pip install "agentmem @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"`.
+
 ```python
+from datetime import UTC, datetime
+
 from agentmem import Memory
 
 mem = Memory("http://localhost:8000", api_key=KEY, user="hareesh", agent="support-bot")
 
 with mem.run("run-1") as run:
-    run.remember("I moved from Pune to Hyderabad on 2 December")  # step 1: extract and resolve
+    run.remember("I moved from Pune to Hyderabad on 2 December")  # step 1: extract and resolve (needs an extraction model)
     print(run.context("Where does the user live?", token_budget=800).text)  # step 2: logged read
 
 mem.search("where does the user live", as_of=datetime(2026, 11, 1, tzinfo=UTC))  # past answer
@@ -116,7 +141,7 @@ API keys can be revoked with `agentmem-server revoke-key`, which reads the key f
 
 ## Configuration
 
-Everything is set through `AGENTMEM_*` environment variables (see `server/src/agentmem_server/config.py`).
+Everything is set through `AGENTMEM_*` environment variables or a `.env` file in the directory the server starts in; real environment variables win (see `server/src/agentmem_server/config.py`). [docs/getting-started.md](docs/getting-started.md#configuration-you-are-likely-to-change) lists the ones most people change and [docs/models.md](docs/models.md) covers model settings.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -163,7 +188,7 @@ Spans carry counts, ids, model names and SQL text with placeholders. They never 
 uv sync
 uv run python tools/check_rules.py
 uv run ruff format --check . && uv run ruff check .
-uv run mypy server/src sdk/src mcp/src benchmark
+uv run mypy server/src sdk/src mcp/src benchmark examples
 uv run pytest -q
 ```
 
@@ -181,6 +206,7 @@ Tests create a throwaway database per run. They use `AGENTMEM_TEST_ADMIN_URL` wh
 - Finding entities named in a search query reads an inverted list of alias trigrams, keeps aliases that share enough trigrams with the query to possibly pass the word-similarity threshold, and checks those with the exact `word_similarity` test, so the answers match a full scan (9 ms at the median at 100k facts and 43k aliases, against 42 ms for the scan). Its cost still grows with how many aliases share common trigrams with the query, so many near-identical names make it slower. Entity resolution on writes uses the trigram and HNSW indexes.
 - A search can hold three database connections at once (four with fuzzy statements on): its own plus readers from the reader pool, which is shared and capped. Size Postgres `max_connections` for the API pool plus the reader pool.
 - Periods stored before Dec 20 by a backfill have no end reason, so retracting the value that followed one of them does not reopen it.
+- Vectors are stored per embedding model. After switching models, earlier facts are found only by text and names until re-embedded, and there is no re-embed command yet.
 - The `hashing` embedder is lexical only. Use `fastembed` or an embedding API for semantic recall. Every published latency here uses the hashing embedder; a real model adds its own time per query that has not been measured yet.
 - Search follows one link from its top results (Asha reports to Ravi, so Ravi's facts). Longer chains need more searches. With links on, a direct answer that used to be first is second about one time in eight in `benchmark/multihop.py`.
 - There is no read cache. `memory_version` cannot key one, and results depend on the clock (facts start and stop being current at their own times), so a cache would need per-project change tracking to stay correct.

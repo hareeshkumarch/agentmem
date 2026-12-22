@@ -14,6 +14,7 @@ from agentmem_server.domain.models import TimeFilter
 from agentmem_server.domain.reads import SearchRequest
 from agentmem_server.embeddings.factory import build_embedder
 from agentmem_server.retrieval.tokens import build_counter
+from agentmem_server.services.entities import EntityService
 from agentmem_server.services.reads import ReadService
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.services.writes import WriteService
@@ -169,3 +170,57 @@ def test_reads_during_writes_never_see_two_current_values(wide_runtime: Runtime,
             future.result()
     assert seen
     assert max(seen) == 1
+
+
+def entity_ids(runtime: Runtime, project: Project) -> dict[str, uuid.UUID]:
+    with runtime.db.read(project.id) as conn:
+        rows = conn.execute("SELECT id, name FROM entities WHERE project_id = %s", (project.id,)).fetchall()
+    return {row["name"]: row["id"] for row in rows}
+
+
+def facts_on_merged_entities(runtime: Runtime, project: Project) -> int:
+    with runtime.db.read(project.id) as conn:
+        row = conn.execute(
+            "SELECT count(*) AS n FROM facts f JOIN entities e ON e.id IN (f.subject_id, f.object_entity_id) "
+            "WHERE e.project_id = %s AND e.merged_into IS NOT NULL",
+            (project.id,),
+        ).fetchone()
+    assert row is not None
+    return int(row["n"])
+
+
+def test_opposite_merges_at_once_keep_one_entity(wide_runtime: Runtime, fresh: Project):
+    remember(wide_runtime, fresh, "likes", "Bob", subject="Alice")
+    remember(wide_runtime, fresh, "admires", "Carl", subject="Alicia")
+    ids = entity_ids(wide_runtime, fresh)
+    entities = EntityService(wide_runtime)
+    outcomes = together(
+        [
+            lambda: entities.merge(fresh, USER, ids["Alice"], ids["Alicia"], WriteContext()),
+            lambda: entities.merge(fresh, USER, ids["Alicia"], ids["Alice"], WriteContext()),
+        ]
+    )
+    assert sorted(type(outcome).__name__ for outcome in outcomes) == ["MergeResult", "NotFoundError"]
+    with wide_runtime.db.read(fresh.id) as conn:
+        merged = conn.execute(
+            "SELECT count(*) AS n FROM entities WHERE project_id = %s AND name IN ('Alice', 'Alicia') "
+            "AND merged_into IS NULL",
+            (fresh.id,),
+        ).fetchone()
+    assert merged is not None and merged["n"] == 1
+    assert facts_on_merged_entities(wide_runtime, fresh) == 0
+
+
+def test_writes_during_a_merge_land_on_the_surviving_entity(wide_runtime: Runtime, fresh: Project):
+    remember(wide_runtime, fresh, "likes", "Bob", subject="Dana")
+    remember(wide_runtime, fresh, "admires", "Carl", subject="Danae")
+    ids = entity_ids(wide_runtime, fresh)
+    entities = EntityService(wide_runtime)
+    tasks: list[Callable[[], Any]] = [lambda: entities.merge(fresh, USER, ids["Dana"], ids["Danae"], WriteContext())]
+    tasks += [
+        lambda index=index: remember(wide_runtime, fresh, f"trait_{index}", f"Value {index}", subject="Dana")
+        for index in range(WORKERS - 1)
+    ]
+    outcomes = together(tasks)
+    assert not [outcome for outcome in outcomes if isinstance(outcome, AgentMemError)]
+    assert facts_on_merged_entities(wide_runtime, fresh) == 0

@@ -18,6 +18,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import ConnectionPool
 
 from agentmem_server.config import Settings
+from agentmem_server.domain.values import stable_lock_key
 
 Connection = psycopg.Connection[DictRow]
 
@@ -115,10 +116,14 @@ class Database:
                 yield conn
 
     @contextmanager
-    def transaction(self, project_id: UUID | None = None, *, system: bool = False) -> Iterator[Connection]:
+    def transaction(
+        self, project_id: UUID | None = None, *, system: bool = False, exclusive: bool = False
+    ) -> Iterator[Connection]:
         with self._pool.connection() as conn:
             self._tenants.apply(conn, project_id, system)
             with conn.transaction():
+                if project_id is not None:
+                    _enter_project(conn, project_id, exclusive=exclusive)
                 yield conn
 
     @contextmanager
@@ -162,6 +167,13 @@ class Database:
             wait(pending.values())
         results = {names[0]: first, **{name: future.result() for name, future in pending.items()}}
         return {name: results[name] for name in names}
+
+
+def _enter_project(conn: Connection, project_id: UUID, *, exclusive: bool) -> None:
+    lock = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    conn.execute(
+        sql.SQL("SELECT {}(%s)").format(sql.Identifier(lock)), (stable_lock_key("project-writes", str(project_id)),)
+    )
 
 
 def connect(database_url: str, *, vectors: bool = True) -> Connection:

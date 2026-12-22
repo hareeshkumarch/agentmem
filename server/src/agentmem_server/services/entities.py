@@ -10,7 +10,6 @@ from agentmem_server.domain.entities import EntityCandidate, MergeResult, SplitR
 from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.errors import ConflictError, NotFoundError, ValidationFailedError
 from agentmem_server.domain.models import EntityRef, ScopeRef
-from agentmem_server.domain.values import stable_lock_key
 from agentmem_server.services.runtime import Runtime
 from agentmem_server.store.entities import get_entity
 from agentmem_server.store.log import WriteContext, record_operation
@@ -65,12 +64,10 @@ class EntityService:
         if source_id == target_id:
             raise ValidationFailedError("an entity cannot be merged into itself")
         try:
-            with self._rt.db.transaction(project.id) as conn:
+            with self._rt.db.transaction(project.id, exclusive=True) as conn:
                 visible = resolve_visible(conn, project, scope, create=False)
                 source = get_entity(conn, source_id, visible)
                 target = get_entity(conn, target_id, visible)
-                for entity_id in sorted([source_id, target_id], key=str):
-                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (stable_lock_key("merge", str(entity_id)),))
                 subject_lineages = [
                     row["lineage_id"]
                     for row in conn.execute(
@@ -146,7 +143,7 @@ class EntityService:
 
     def split(self, project: Project, merge_operation_id: UUID, ctx: WriteContext) -> SplitResult:
         try:
-            with self._rt.db.transaction(project.id) as conn:
+            with self._rt.db.transaction(project.id, exclusive=True) as conn:
                 merge = conn.execute(
                     "SELECT * FROM operations WHERE id = %s AND project_id = %s AND kind = %s FOR UPDATE",
                     (merge_operation_id, project.id, OperationKind.ENTITY_MERGE.value),

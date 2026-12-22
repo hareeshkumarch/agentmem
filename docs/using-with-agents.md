@@ -220,7 +220,7 @@ Saving with `source_kind="agent_message"` gives what the model writes the lowest
 
 `agentmem-mcp` exposes memory as twelve MCP tools over stdio: `memory_search`, `memory_context`, `memory_remember`, `memory_remember_fact`, `memory_remember_later`, `memory_job`, `memory_correct`, `memory_retract`, `memory_publish`, `memory_changes`, `memory_forget` and `memory_history`. Each MCP session becomes a run and each tool call a step, so MCP reads show in the inspector.
 
-It runs from your clone (it is not on PyPI, and installing `agentmem-mcp` from PyPI would pull in an unrelated `agentmem` package). After `uv sync` in the clone, add this to your client's MCP config (`claude_desktop_config.json` for Claude Desktop, `.mcp.json` in a project for Claude Code, `.cursor/mcp.json` for Cursor; other clients use the same shape):
+It is packaged as `agentmem-store-mcp` but not uploaded to PyPI yet, so for now it runs from your clone. After `uv sync` in the clone, add this to your client's MCP config (`claude_desktop_config.json` for Claude Desktop, `.mcp.json` in a project for Claude Code, `.cursor/mcp.json` for Cursor; other clients use the same shape):
 
 ```json
 {
@@ -238,6 +238,8 @@ It runs from your clone (it is not on PyPI, and installing `agentmem-mcp` from P
   }
 }
 ```
+
+Once `agentmem-store-mcp` is on PyPI, `"command": "uvx", "args": ["--from", "agentmem-store-mcp", "agentmem-mcp"]` replaces the clone.
 
 `AGENTMEM_USER`, `AGENTMEM_AGENT` and `AGENTMEM_SESSION` set the scope. `AGENTMEM_AGENT` defaults to `mcp`, so every MCP client with the same user shares one agent scope unless you give each its own name; name them apart to keep their notes separate, and publish what they should share. `memory_remember` needs an extraction model on the server; `memory_remember_fact` does not.
 

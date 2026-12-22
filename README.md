@@ -60,7 +60,7 @@ uv sync
 uv run python examples/quickstart.py
 ```
 
-The SDK is not on PyPI (`pip install agentmem` installs an unrelated package); install it in your own project with `pip install "agentmem @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"`.
+The SDK is packaged for PyPI as `agentmem-store` (import name `agentmem`) but has not been uploaded yet, so `pip install agentmem-store` will work only after the first release. Until then install it with `pip install "agentmem-store @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"`. `pip install agentmem` installs an unrelated project that uses the same import name. The server and the MCP server are packaged as `agentmem-store-server` and `agentmem-store-mcp`; [docs/releasing.md](docs/releasing.md) covers publishing.
 
 ```python
 from datetime import UTC, datetime

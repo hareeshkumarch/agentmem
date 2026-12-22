@@ -16,14 +16,14 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "agentmem",
-    "agentmem-mcp",
-    "agentmem-server",
+    "agentmem-store",
+    "agentmem-store-mcp",
+    "agentmem-store-server",
     "agentmem-workspace",
 ]
 
 [[package]]
-name = "agentmem"
+name = "agentmem-store"
 version = "0.1.0"
 source = { editable = "sdk" }
 dependencies = [
@@ -38,22 +38,22 @@ requires-dist = [
 ]
 
 [[package]]
-name = "agentmem-mcp"
+name = "agentmem-store-mcp"
 version = "0.1.0"
 source = { editable = "mcp" }
 dependencies = [
-    { name = "agentmem" },
+    { name = "agentmem-store" },
     { name = "mcp" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "agentmem", editable = "sdk" },
+    { name = "agentmem-store", editable = "sdk" },
     { name = "mcp", specifier = ">=1.2" },
 ]
 
 [[package]]
-name = "agentmem-server"
+name = "agentmem-store-server"
 version = "0.1.0"
 source = { editable = "server" }
 dependencies = [
@@ -113,9 +113,9 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
-    { name = "agentmem" },
-    { name = "agentmem-mcp" },
-    { name = "agentmem-server", extra = ["anthropic", "otel"] },
+    { name = "agentmem-store" },
+    { name = "agentmem-store-mcp" },
+    { name = "agentmem-store-server", extra = ["anthropic", "otel"] },
     { name = "anyio" },
     { name = "hypothesis" },
     { name = "mypy" },
@@ -128,9 +128,9 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "agentmem", editable = "sdk" },
-    { name = "agentmem-mcp", editable = "mcp" },
-    { name = "agentmem-server", extras = ["anthropic", "otel"], editable = "server" },
+    { name = "agentmem-store", editable = "sdk" },
+    { name = "agentmem-store-mcp", editable = "mcp" },
+    { name = "agentmem-store-server", extras = ["anthropic", "otel"], editable = "server" },
     { name = "anyio", specifier = ">=4.6" },
     { name = "hypothesis", specifier = ">=6.120" },
     { name = "mypy", specifier = ">=1.13" },

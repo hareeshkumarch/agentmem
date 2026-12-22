@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
+from importlib.metadata import version
 from typing import Any
 from uuid import UUID
 
@@ -18,10 +19,11 @@ from agentmem.errors import AgentMemError
 from agentmem.retry import RetryPolicy, idempotency_headers
 
 DEFAULT_URL = "http://localhost:8000"
+USER_AGENT = f"agentmem-store/{version('agentmem-store')}"
 
 
 def _headers(api_key: str | None, actor: str | None) -> dict[str, str]:
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     if actor:

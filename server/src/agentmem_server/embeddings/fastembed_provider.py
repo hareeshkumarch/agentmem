@@ -13,7 +13,7 @@ class FastEmbedEmbedder:
             from fastembed import TextEmbedding
         except ImportError as exc:
             raise ProviderNotConfiguredError(
-                "the fastembed provider needs the 'fastembed' extra: pip install agentmem-server[fastembed]"
+                "the fastembed provider needs the 'fastembed' extra: pip install agentmem-store-server[fastembed]"
             ) from exc
         self._model_name = model
         self._model: Any = TextEmbedding(model_name=model)

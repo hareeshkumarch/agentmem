@@ -27,7 +27,7 @@ class TiktokenCounter:
             import tiktoken
         except ImportError as exc:
             raise ProviderNotConfiguredError(
-                "token counting with tiktoken needs the 'tiktoken' extra: pip install agentmem-server[tiktoken]"
+                "token counting with tiktoken needs the 'tiktoken' extra: pip install agentmem-store-server[tiktoken]"
             ) from exc
         self._encoding_name = encoding
         self._encoding = tiktoken.get_encoding(encoding)

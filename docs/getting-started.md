@@ -174,13 +174,15 @@ The same calls with `curl` are in [`examples/http_quickstart.sh`](../examples/ht
 
 ### Using the SDK from your own project
 
-The SDK is not on PyPI yet. **`pip install agentmem` installs an unrelated package with the same name**, so install it from this repository:
+The SDK's PyPI name is `agentmem-store` (the import name stays `agentmem`). It is packaged but **not uploaded to PyPI yet**, so until the first release install it from this repository:
 
 ```bash
-pip install "agentmem @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"
+pip install "agentmem-store @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"
 # or
-uv add "agentmem @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"
+uv add "agentmem-store @ git+https://github.com/hareeshkumarch/agentmem@main#subdirectory=sdk"
 ```
+
+Once it is released, `pip install agentmem-store` is enough. **`pip install agentmem` installs an unrelated project** that also uses the import name `agentmem`, so the two cannot share an environment.
 
 It needs only `httpx` and `pydantic`. Then:
 

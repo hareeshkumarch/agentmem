@@ -8,15 +8,15 @@ dependencies = []
 members = ["server", "sdk", "mcp"]
 
 [tool.uv.sources]
-agentmem-server = { workspace = true }
-agentmem = { workspace = true }
-agentmem-mcp = { workspace = true }
+agentmem-store-server = { workspace = true }
+agentmem-store = { workspace = true }
+agentmem-store-mcp = { workspace = true }
 
 [dependency-groups]
 dev = [
-  "agentmem-server[anthropic,otel]",
-  "agentmem",
-  "agentmem-mcp",
+  "agentmem-store-server[anthropic,otel]",
+  "agentmem-store",
+  "agentmem-store-mcp",
   "pytest>=8.3",
   "hypothesis>=6.120",
   "ruff>=0.8",

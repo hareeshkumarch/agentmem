@@ -8,6 +8,7 @@ import { useScopeHref } from "@/lib/scope";
 
 const LINKS = [
   { path: "/", label: "Memory" },
+  { path: "/ask", label: "Ask" },
   { path: "/runs", label: "Runs" },
   { path: "/log", label: "Change log" },
   { path: "/review", label: "Duplicates" },
@@ -22,10 +23,10 @@ export function Nav() {
   const href = useScopeHref();
   if (pathname === "/login") return null;
   return (
-    <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-2">
-      <div className="flex items-center gap-6">
+    <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-2">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">
         <span className="text-sm font-semibold text-slate-900">agentmem inspector</span>
-        <nav className="flex gap-1">
+        <nav aria-label="Inspector" className="flex flex-wrap gap-1">
           {LINKS.map((link) => {
             const active = link.path === "/" ? pathname === "/" : pathname.startsWith(link.path);
             return (
@@ -41,7 +42,7 @@ export function Nav() {
           })}
         </nav>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <ScopeBar />
         <button
           type="button"

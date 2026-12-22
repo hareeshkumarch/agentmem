@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { ErrorNote, SectionTitle } from "@/components/states";
@@ -19,10 +20,16 @@ const IDENTIFIER: Record<Target, string | null> = {
   scope: null,
 };
 
+function isTarget(value: string | null): value is Target {
+  return value !== null && value in IDENTIFIER;
+}
+
 export function EraseConsole() {
   const scope = useScope();
-  const [target, setTarget] = useState<Target>("fact");
-  const [identifier, setIdentifier] = useState("");
+  const params = useSearchParams();
+  const requested = params.get("target");
+  const [target, setTarget] = useState<Target>(isTarget(requested) ? requested : "fact");
+  const [identifier, setIdentifier] = useState(params.get("id") ?? "");
   const [reason, setReason] = useState("");
   const [typed, setTyped] = useState("");
   const body = () => {

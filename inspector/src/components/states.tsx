@@ -24,7 +24,7 @@ export function ErrorNote({ error }: { error: unknown }) {
         ? error.message
         : "Something went wrong.";
   return (
-    <div role="alert" className="m-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">
+    <div role="alert" data-testid="error-note" className="m-4 rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-900">
       {message}
     </div>
   );

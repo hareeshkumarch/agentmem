@@ -88,6 +88,14 @@ export function FactDetail() {
                   <Link href={href(`/entities/${fact.subject.id}`)} className="hover:underline">
                     timeline of {fact.subject.name}
                   </Link>
+                  {fact.object.entity ? (
+                    <Link href={href(`/entities/${fact.object.entity.id}`)} className="hover:underline">
+                      timeline of {fact.object.entity.name}
+                    </Link>
+                  ) : null}
+                  <Link href={href("/erase", { target: "fact", id: fact.id })} className="text-rose-700 hover:underline">
+                    erase this fact
+                  </Link>
                 </p>
               </div>
               <StatusBadge status={fact.display_status} />

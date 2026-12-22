@@ -55,7 +55,7 @@ test("other screens render", async ({ page }) => {
   ];
   for (const { path, name } of screens) {
     await page.goto(path);
-    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByTestId("error-note")).toHaveCount(0);
     await shot(page, `screen-${name}`);
   }
   await page.setViewportSize({ width: 390, height: 844 });

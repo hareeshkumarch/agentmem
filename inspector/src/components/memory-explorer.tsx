@@ -1,16 +1,20 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { FactRow } from "@/components/fact-row";
 import { Empty, ErrorNote, Loading, SectionTitle } from "@/components/states";
+import { Button } from "@/components/ui";
 import { get, scopeQuery } from "@/lib/api";
 import { formatDate, toIsoAtUtcMidnight } from "@/lib/format";
 import { useScope, useScopeHref, useSetParams } from "@/lib/scope";
 import type { Fact } from "@/lib/types";
+
+const PAGE = 500;
+const BASELINE_LIMIT = 1000;
 
 type Diff = "added" | "removed" | "changed";
 type Row = { fact: Fact; diff?: Diff };
@@ -53,37 +57,44 @@ export function MemoryExplorer() {
   const setParams = useSetParams();
   const href = useScopeHref();
   const [filter, setFilter] = useState("");
+  const [disputedOnly, setDisputedOnly] = useState(false);
   const asOfDay = params.get("as_of") ?? "";
   const compareDay = params.get("compare") ?? "";
   const asOf = toIsoAtUtcMidnight(asOfDay);
   const compareAt = toIsoAtUtcMidnight(compareDay);
 
-  const facts = useQuery({
+  const facts = useInfiniteQuery({
     queryKey: ["facts", scope, asOf],
-    queryFn: () => get<Fact[]>("facts", { ...scopeQuery(scope), as_of: asOf, limit: 1000 }),
+    queryFn: ({ pageParam }) => get<Fact[]>("facts", { ...scopeQuery(scope), as_of: asOf, limit: PAGE, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.length < PAGE ? undefined : pages.length * PAGE),
   });
   const baseline = useQuery({
-    queryKey: ["facts", scope, compareAt],
-    queryFn: () => get<Fact[]>("facts", { ...scopeQuery(scope), as_of: compareAt, limit: 1000 }),
+    queryKey: ["facts", scope, compareAt, "baseline"],
+    queryFn: () => get<Fact[]>("facts", { ...scopeQuery(scope), as_of: compareAt, limit: BASELINE_LIMIT }),
     enabled: Boolean(compareAt),
   });
+  const loaded = useMemo(() => facts.data?.pages.flat() ?? [], [facts.data]);
+  const partial = Boolean(facts.hasNextPage) || (baseline.data?.length ?? 0) >= BASELINE_LIMIT;
 
   const view = useMemo(() => {
-    const current = facts.data ?? [];
+    const current = loaded;
     const comparison: { rows: Row[]; removed: Fact[] } =
       compareAt && baseline.data ? compareFacts(current, baseline.data) : { rows: current.map((fact) => ({ fact })), removed: [] };
     const needle = filter.trim().toLowerCase();
     const keep = (fact: Fact) =>
-      !needle ||
-      fact.statement.toLowerCase().includes(needle) ||
-      fact.predicate.includes(needle) ||
-      fact.subject.name.toLowerCase().includes(needle);
+      (!disputedOnly || fact.display_status === "contested") &&
+      (!needle ||
+        fact.statement.toLowerCase().includes(needle) ||
+        fact.predicate.includes(needle) ||
+        fact.subject.name.toLowerCase().includes(needle));
     return {
       groups: groupBySubject(comparison.rows.filter((row) => keep(row.fact))),
       removed: comparison.removed.filter(keep),
       changes: comparison.rows.filter((row) => row.diff).length + comparison.removed.length,
+      disputed: current.filter((fact) => fact.display_status === "contested").length,
     };
-  }, [facts.data, baseline.data, compareAt, filter]);
+  }, [loaded, baseline.data, compareAt, filter, disputedOnly]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -117,6 +128,10 @@ export function MemoryExplorer() {
             className="mt-1 rounded border border-slate-300 px-2 py-1 text-sm"
           />
         </label>
+        <label className="flex items-center gap-1 pb-1 text-xs text-slate-600">
+          <input type="checkbox" checked={disputedOnly} onChange={(event) => setDisputedOnly(event.target.checked)} />
+          Only disputed ({view.disputed})
+        </label>
         {compareAt ? (
           <p className="text-xs text-slate-600" data-testid="change-count">
             {view.changes} change{view.changes === 1 ? "" : "s"} between {formatDate(compareAt)} and{" "}
@@ -125,6 +140,12 @@ export function MemoryExplorer() {
         ) : null}
       </div>
       {facts.isPending ? <Loading label="Loading memory" /> : null}
+      {partial ? (
+        <div role="status" className="m-4 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          Showing the first {loaded.length.toLocaleString()} facts. The filter{compareAt ? ", the disputed count and the comparison" : " and the disputed count"} only cover
+          what is loaded{compareAt && (baseline.data?.length ?? 0) >= BASELINE_LIMIT ? `, and the comparison date has more than ${BASELINE_LIMIT.toLocaleString()} facts` : ""}.
+        </div>
+      ) : null}
       {facts.error ? <ErrorNote error={facts.error} /> : null}
       {baseline.error ? <ErrorNote error={baseline.error} /> : null}
       {facts.data && view.groups.length === 0 && view.removed.length === 0 ? (
@@ -149,6 +170,13 @@ export function MemoryExplorer() {
             ))}
           </ul>
         </section>
+      ) : null}
+      {facts.hasNextPage ? (
+        <div className="px-4 py-3">
+          <Button onClick={() => void facts.fetchNextPage()} disabled={facts.isFetchingNextPage}>
+            {facts.isFetchingNextPage ? "Loading…" : `Load ${PAGE} more facts`}
+          </Button>
+        </div>
       ) : null}
     </div>
   );

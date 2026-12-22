@@ -21,9 +21,21 @@ function buildUrl(path: string, query: Query): string {
   return `/api/am/v1/${path}${suffix ? `?${suffix}` : ""}`;
 }
 
+function parse(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 async function decode<T>(response: Response): Promise<T> {
   const text = await response.text();
-  const payload: unknown = text ? JSON.parse(text) : null;
+  const payload = parse(text);
+  if (payload === undefined) {
+    throw new ApiError(response.status, "unreadable_response", `The server answered ${response.status} with something that is not JSON.`);
+  }
   if (!response.ok) {
     const error = (payload as { error?: { code?: string; message?: string } } | null)?.error;
     const code = error?.code ?? "http_error";

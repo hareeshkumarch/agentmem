@@ -30,6 +30,11 @@ export function FactRow({ fact, highlight }: { fact: Fact; highlight?: "added" |
           <Link href={href(`/entities/${fact.subject.id}`)} className="hover:underline">
             timeline of {fact.subject.name}
           </Link>
+          {fact.object.entity ? (
+            <Link href={href(`/entities/${fact.object.entity.id}`)} className="hover:underline">
+              timeline of {fact.object.entity.name}
+            </Link>
+          ) : null}
         </div>
       </div>
       <StatusBadge status={fact.display_status} />

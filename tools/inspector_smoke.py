@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 from agentmem import Memory
 
-PAGES = ["/", "/runs", "/log", "/erase", "/review", "/jobs", "/policy"]
+PAGES = ["/", "/ask", "/runs", "/log", "/erase", "/review", "/jobs", "/policy"]
 
 
 class Smoke:

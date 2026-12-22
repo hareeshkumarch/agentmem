@@ -85,7 +85,15 @@ npx next start -p 3000
 
 The inspector refuses to serve anything but its sign-in page until `AGENTMEM_INSPECTOR_PASSWORD` and a session secret of at least 32 characters are set. Signing in sets an HttpOnly, SameSite=Strict cookie signed with HMAC-SHA-256 that lasts `AGENTMEM_INSPECTOR_SESSION_HOURS` (12 by default). Every page and every proxied API call checks it, changes from another origin are refused, and after `AGENTMEM_INSPECTOR_MAX_FAILURES` wrong passwords (5) sign-in is locked for `AGENTMEM_INSPECTOR_LOCKOUT_MINUTES` (15). Behind a reverse proxy that sets `X-Forwarded-For`, set `AGENTMEM_INSPECTOR_TRUST_FORWARDED_FOR=true` so the lockout is counted per client instead of for everyone.
 
-Screens: memory explorer (facts as of any time, with a compare date), runs and a step slider, fact detail with provenance and a valid-time against recorded-time chart, entity timeline, operation log, erase with preview and typed confirmation, duplicate review with merge and undo, jobs with cancel and retry, and a versioned admission policy. Every action goes through `/api/am/v1/...`, a server-side proxy that adds the API key, so the key never reaches the browser.
+Screens: memory explorer (facts as of any time, with a compare date, a disputed-only filter and paging past the first 500 facts), Ask (runs `search` or `context` exactly as an agent would and shows each hit's score and the channels that found it, or the context block and its token count), runs and a step slider, fact detail with provenance and a valid-time against recorded-time chart, entity timeline, operation log, erase with preview and typed confirmation, duplicate review with merge and undo, jobs with cancel and retry, and a versioned admission policy. Every action goes through `/api/am/v1/...`, a server-side proxy that adds the API key, so the key never reaches the browser.
+
+End-to-end tests walk the three demo flows from the plan (why did it say I live in Pune, what did the agent know on 1 November, forget my address) plus the Ask screen in a real browser. CI runs them on every push and keeps full-page screenshots as the `inspector-e2e` artifact. Locally, after `npx playwright install chromium`:
+
+```bash
+AGENTMEM_DATABASE_URL=... AGENTMEM_EMBEDDING_PROVIDER=hashing \
+AGENTMEM_INSPECTOR_PASSWORD='...' AGENTMEM_INSPECTOR_SESSION_SECRET=$(openssl rand -hex 32) tools/e2e_stack.sh
+cd inspector && E2E_PASSWORD='...' npm run test:e2e
+```
 
 With the API and inspector running, `uv run python tools/inspector_smoke.py --api http://localhost:8000 --key $KEY --ui http://localhost:3000 --password '...'` signs in, checks every call and page against the live service, and signs out.
 

@@ -223,3 +223,18 @@ export type AdmissionPolicy = {
 
 export type PolicyView = { version: number; policy: AdmissionPolicy; actor: string | null; created_at: string | null };
 
+
+export type SearchHit = { fact: Fact; score: number; matched_by: string[] };
+
+export type SearchResponse = { hits: SearchHit[]; read_id: string; memory_version: string; degraded: string[] };
+
+export type ContextResponse = {
+  text: string;
+  tokens: number;
+  token_counter: string;
+  facts: Fact[];
+  omitted: number;
+  read_id: string;
+  memory_version: string;
+  degraded: string[];
+};

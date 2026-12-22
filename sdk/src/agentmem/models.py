@@ -326,3 +326,23 @@ class Policy(_Model):
     policy: dict[str, Any]
     actor: str | None
     created_at: datetime | None
+
+
+class EntityChange(_Model):
+    operation_id: UUID | None
+    entity: Entity
+
+
+class DistinctResult(_Model):
+    operation_id: UUID
+    entity: EntityRef
+    candidate: EntityRef
+
+
+class EntityProfile(_Model):
+    entity: Entity
+    as_of: datetime | None
+    known_at: datetime | None
+    facts: list[Fact]
+    mentioned_in: list[Fact]
+    more: bool

@@ -6,12 +6,32 @@ from uuid import UUID
 import psycopg
 
 from agentmem_server.db.pool import Connection
-from agentmem_server.domain.entities import EntityCandidate, MergeResult, SplitResult
+from agentmem_server.domain.entities import (
+    AliasEdit,
+    DistinctPair,
+    DistinctResult,
+    EntityCandidate,
+    EntityChange,
+    EntityEdit,
+    EntityProfile,
+    MergeResult,
+    SplitResult,
+)
 from agentmem_server.domain.enums import OperationKind
 from agentmem_server.domain.errors import ConflictError, NotFoundError, ValidationFailedError
-from agentmem_server.domain.models import EntityRef, ScopeRef
+from agentmem_server.domain.models import EntityRef, ScopeRef, TimeFilter
+from agentmem_server.domain.values import normalize_text
 from agentmem_server.services.runtime import Runtime
-from agentmem_server.store.entities import get_entity
+from agentmem_server.store import facts as fact_store
+from agentmem_server.store.entities import (
+    add_alias,
+    entity_view,
+    follow_merges,
+    get_entity,
+    other_owners,
+    remove_alias,
+    store_embedding,
+)
 from agentmem_server.store.log import WriteContext, record_operation
 from agentmem_server.store.scopes import Project, resolve_visible
 
@@ -203,3 +223,147 @@ class EntityService:
                 )
         except psycopg.errors.ExclusionViolation as exc:
             raise ConflictError("splitting would leave two current values for one predicate") from exc
+
+    def edit(self, project: Project, entity_id: UUID, edit: EntityEdit, ctx: WriteContext) -> EntityChange:
+        name = " ".join(edit.name.split()) if edit.name is not None else None
+        if name is not None and not normalize_text(name):
+            raise ValidationFailedError("an entity name cannot be blank")
+        if name is None and edit.type is None:
+            raise ValidationFailedError("give a new name, a new type or both")
+        vector = self._rt.embed_many([name])[name] if name is not None else None
+        with self._rt.db.transaction(project.id, exclusive=True) as conn:
+            visible = resolve_visible(conn, project, edit.scope, create=False)
+            before = entity_view(conn, entity_id, visible)
+            if name is not None:
+                _refuse_taken(conn, visible, name, entity_id)
+            new_name = name if name is not None else before.name
+            new_type = edit.type if edit.type is not None else before.type
+            if new_name == before.name and new_type == before.type:
+                return ctx.finish(conn, EntityChange(operation_id=None, entity=before))
+            conn.execute("UPDATE entities SET name = %s, type = %s WHERE id = %s", (new_name, new_type, entity_id))
+            if name is not None and vector is not None:
+                add_alias(conn, entity_id, before.scope_id, name)
+                store_embedding(conn, entity_id, self._rt.embedder.model_id, vector)
+            operation_id = record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=before.scope_id,
+                kind=OperationKind.ENTITY_RENAME,
+                rule=f"entity_rename: {before.name} is now {new_name}",
+                ctx=ctx,
+                payload={
+                    "entity_id": str(entity_id),
+                    "name": [before.name, new_name],
+                    "type": [before.type, new_type],
+                },
+            )
+            return ctx.finish(
+                conn, EntityChange(operation_id=operation_id, entity=entity_view(conn, entity_id, visible))
+            )
+
+    def add_alias(self, project: Project, entity_id: UUID, edit: AliasEdit, ctx: WriteContext) -> EntityChange:
+        alias = _clean_alias(edit.alias)
+        with self._rt.db.transaction(project.id, exclusive=True) as conn:
+            visible = resolve_visible(conn, project, edit.scope, create=False)
+            before = entity_view(conn, entity_id, visible)
+            if normalize_text(alias) in {normalize_text(item) for item in before.aliases}:
+                return ctx.finish(conn, EntityChange(operation_id=None, entity=before))
+            _refuse_taken(conn, visible, alias, entity_id)
+            add_alias(conn, entity_id, before.scope_id, alias)
+            operation_id = record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=before.scope_id,
+                kind=OperationKind.ENTITY_ALIAS,
+                rule=f"entity_alias: {before.name} is also called {alias}",
+                ctx=ctx,
+                payload={"entity_id": str(entity_id), "added": alias},
+            )
+            return ctx.finish(
+                conn, EntityChange(operation_id=operation_id, entity=entity_view(conn, entity_id, visible))
+            )
+
+    def remove_alias(self, project: Project, entity_id: UUID, edit: AliasEdit, ctx: WriteContext) -> EntityChange:
+        alias = _clean_alias(edit.alias)
+        with self._rt.db.transaction(project.id, exclusive=True) as conn:
+            visible = resolve_visible(conn, project, edit.scope, create=False)
+            before = entity_view(conn, entity_id, visible)
+            if normalize_text(alias) == normalize_text(before.name):
+                raise ValidationFailedError("an entity's own name stays one of its aliases; rename it first")
+            removed = remove_alias(conn, entity_id, alias)
+            if removed is None:
+                raise NotFoundError(f"{alias} is not an alias of {before.name}")
+            operation_id = record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=before.scope_id,
+                kind=OperationKind.ENTITY_ALIAS,
+                rule=f"entity_alias: {before.name} is no longer called {removed}",
+                ctx=ctx,
+                payload={"entity_id": str(entity_id), "removed": removed},
+            )
+            return ctx.finish(
+                conn, EntityChange(operation_id=operation_id, entity=entity_view(conn, entity_id, visible))
+            )
+
+    def keep_apart(self, project: Project, pair: DistinctPair, ctx: WriteContext) -> DistinctResult:
+        if pair.entity_id == pair.candidate_id:
+            raise ValidationFailedError("an entity cannot be kept apart from itself")
+        with self._rt.db.transaction(project.id) as conn:
+            visible = resolve_visible(conn, project, pair.scope, create=False)
+            entity = get_entity(conn, pair.entity_id, visible)
+            candidate = get_entity(conn, pair.candidate_id, visible)
+            removed = conn.execute(
+                "DELETE FROM entity_candidates WHERE (entity_id = %s AND candidate_id = %s) "
+                "OR (entity_id = %s AND candidate_id = %s)",
+                (entity.id, candidate.id, candidate.id, entity.id),
+            ).rowcount
+            if removed == 0:
+                raise NotFoundError("these two entities are not waiting for review as a pair")
+            operation_id = record_operation(
+                conn,
+                project_id=project.id,
+                scope_id=None,
+                kind=OperationKind.ENTITY_DISTINCT,
+                rule=f"entity_distinct: {entity.name} and {candidate.name} are different",
+                ctx=ctx,
+                payload={"entity_id": str(entity.id), "candidate_id": str(candidate.id)},
+            )
+            return ctx.finish(conn, DistinctResult(operation_id=operation_id, entity=entity, candidate=candidate))
+
+    def profile(
+        self, project: Project, scope: ScopeRef, entity_id: UUID, time: TimeFilter, limit: int
+    ) -> EntityProfile:
+        with self._rt.db.snapshot(project.id) as conn:
+            visible = resolve_visible(conn, project, scope, create=False)
+            survivor = follow_merges(conn, entity_id, visible)
+            if survivor is None:
+                raise NotFoundError("entity not found in this scope")
+            facts = fact_store.query_facts(
+                conn, visible, time, entity_id=survivor.id, predicate=None, statuses=None, limit=limit + 1, offset=0
+            )
+            view = entity_view(conn, survivor.id, visible)
+        shown = facts[:limit]
+        return EntityProfile(
+            entity=view,
+            as_of=time.as_of,
+            known_at=time.known_at,
+            facts=[fact for fact in shown if fact.subject.id == survivor.id],
+            mentioned_in=[fact for fact in shown if fact.subject.id != survivor.id],
+            more=len(facts) > limit,
+        )
+
+
+def _clean_alias(alias: str) -> str:
+    clean = " ".join(alias.split())
+    if not normalize_text(clean):
+        raise ValidationFailedError("an alias cannot be blank")
+    return clean
+
+
+def _refuse_taken(conn: Connection, visible: list[UUID], name: str, entity_id: UUID) -> None:
+    owners = other_owners(conn, visible, name, entity_id)
+    if owners:
+        raise ConflictError(
+            f"{name} already names {owners[0].name} ({owners[0].id}); merge the two entities if they are the same"
+        )

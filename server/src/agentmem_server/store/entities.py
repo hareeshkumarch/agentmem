@@ -335,11 +335,7 @@ def create_entity(
         (scope_id, name, entity_type),
     )
     add_alias(conn, row["id"], scope_id, name)
-    conn.execute(
-        "INSERT INTO entity_embeddings (entity_id, model, embedding) VALUES (%s, %s, %s::vector) "
-        "ON CONFLICT (entity_id, model) DO UPDATE SET embedding = EXCLUDED.embedding",
-        (row["id"], model, vector_param(vector)),
-    )
+    store_embedding(conn, row["id"], model, vector)
     return _ref(row)
 
 
@@ -384,6 +380,46 @@ def list_entities(
         )
         for row in rows
     ]
+
+
+def entity_view(conn: Connection, entity_id: UUID, visible: Sequence[UUID]) -> EntityView:
+    row = conn.execute(
+        "SELECT e.id, e.scope_id, e.name, e.type, e.created_at, "
+        "array_agg(a.alias ORDER BY a.alias) FILTER (WHERE a.alias IS NOT NULL) AS aliases "
+        "FROM entities e LEFT JOIN entity_aliases a ON a.entity_id = e.id "
+        "WHERE e.id = %s AND e.scope_id = ANY(%s) AND e.merged_into IS NULL GROUP BY e.id",
+        (entity_id, list(visible)),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError("entity not found in this scope")
+    return EntityView(
+        id=row["id"],
+        scope_id=row["scope_id"],
+        name=row["name"],
+        type=row["type"],
+        aliases=list(row["aliases"] or []),
+        created_at=row["created_at"],
+    )
+
+
+def other_owners(conn: Connection, visible: Sequence[UUID], alias: str, entity_id: UUID) -> list[EntityRef]:
+    return [_ref(row) for row in _exact(conn, visible, normalize_text(alias)) if row["id"] != entity_id]
+
+
+def remove_alias(conn: Connection, entity_id: UUID, alias: str) -> str | None:
+    row = conn.execute(
+        "DELETE FROM entity_aliases WHERE entity_id = %s AND alias_norm = %s RETURNING alias",
+        (entity_id, normalize_text(alias)),
+    ).fetchone()
+    return row["alias"] if row is not None else None
+
+
+def store_embedding(conn: Connection, entity_id: UUID, model: str, vector: Sequence[float]) -> None:
+    conn.execute(
+        "INSERT INTO entity_embeddings (entity_id, model, embedding) VALUES (%s, %s, %s::vector) "
+        "ON CONFLICT (entity_id, model) DO UPDATE SET embedding = EXCLUDED.embedding",
+        (entity_id, model, vector_param(vector)),
+    )
 
 
 def entities_named_in(

@@ -11,7 +11,7 @@ from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import list_entities
 from agentmem_server.store.episodes import get_episode, list_episodes
 from agentmem_server.store.predicates import predicate_name
-from agentmem_server.store.scopes import Project, list_scopes, resolve_visible
+from agentmem_server.store.scopes import Project, known_visible, list_scopes, resolve_visible
 
 
 class BrowseService:
@@ -25,12 +25,12 @@ class BrowseService:
     def entities(
         self, project: Project, scope: ScopeRef, query: str | None, limit: int, offset: int
     ) -> list[EntityView]:
-        return self._visible(project, scope, lambda conn, visible: list_entities(conn, visible, query, limit, offset))
+        return self._listed(project, scope, lambda conn, visible: list_entities(conn, visible, query, limit, offset))
 
     def episodes(
         self, project: Project, scope: ScopeRef, run_id: str | None, limit: int, offset: int
     ) -> list[EpisodeView]:
-        return self._visible(project, scope, lambda conn, visible: list_episodes(conn, visible, run_id, limit, offset))
+        return self._listed(project, scope, lambda conn, visible: list_episodes(conn, visible, run_id, limit, offset))
 
     def episode(self, project: Project, scope: ScopeRef, episode_id: UUID) -> EpisodeView:
         return self._visible(project, scope, lambda conn, visible: get_episode(conn, episode_id, visible))
@@ -48,7 +48,7 @@ class BrowseService:
         offset: int,
     ) -> list[FactView]:
         name = predicate_name(predicate) if predicate else None
-        return self._visible(
+        return self._listed(
             project,
             scope,
             lambda conn, visible: fact_store.query_facts(
@@ -70,3 +70,10 @@ class BrowseService:
         with self._rt.db.read(project.id) as conn:
             visible = resolve_visible(conn, project, scope, create=False)
             return read(conn, visible)
+
+    def _listed[T](
+        self, project: Project, scope: ScopeRef, read: Callable[[Connection, list[UUID]], list[T]]
+    ) -> list[T]:
+        with self._rt.db.read(project.id) as conn:
+            visible = known_visible(conn, project, scope)
+            return read(conn, visible) if visible is not None else []

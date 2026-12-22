@@ -380,6 +380,37 @@ class _Operations(ABC):
         result: models.MergeResult = self._execute(calls.merge_entities(self._scope, source_id, into))
         return result
 
+    def entity_profile(
+        self,
+        entity_id: UUID,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        limit: int = 200,
+    ) -> models.EntityProfile:
+        result: models.EntityProfile = self._execute(
+            calls.entity_profile(self._scope, entity_id, as_of, known_at, limit)
+        )
+        return result
+
+    def edit_entity(
+        self, entity_id: UUID, *, name: str | None = None, entity_type: str | None = None
+    ) -> models.EntityChange:
+        result: models.EntityChange = self._execute(calls.edit_entity(self._scope, entity_id, name, entity_type))
+        return result
+
+    def add_alias(self, entity_id: UUID, alias: str) -> models.EntityChange:
+        result: models.EntityChange = self._execute(calls.add_alias(self._scope, entity_id, alias))
+        return result
+
+    def remove_alias(self, entity_id: UUID, alias: str) -> models.EntityChange:
+        result: models.EntityChange = self._execute(calls.remove_alias(self._scope, entity_id, alias))
+        return result
+
+    def keep_apart(self, entity_id: UUID, candidate_id: UUID) -> models.DistinctResult:
+        result: models.DistinctResult = self._execute(calls.keep_apart(self._scope, entity_id, candidate_id))
+        return result
+
     def split_merge(self, merge_operation_id: UUID) -> models.SplitResult:
         result: models.SplitResult = self._execute(calls.split_merge(merge_operation_id))
         return result

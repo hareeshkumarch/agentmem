@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -349,3 +350,46 @@ def merge_entities(scope: Scope, source_id: UUID, into: UUID) -> Call:
 
 def split_merge(operation_id: UUID) -> Call:
     return Call("POST", f"/v1/merges/{operation_id}/split", models.SplitResult, json={})
+
+
+def entity_profile(
+    scope: Scope, entity_id: UUID, as_of: datetime | None, known_at: datetime | None, limit: int
+) -> Call:
+    params: dict[str, Any] = {**scope.body(), "limit": limit}
+    for key, value in (("as_of", as_of), ("known_at", known_at)):
+        if value is not None:
+            params[key] = _iso(value)
+    return Call("GET", f"/v1/entities/{entity_id}/profile", models.EntityProfile, params=params)
+
+
+def edit_entity(scope: Scope, entity_id: UUID, name: str | None, entity_type: str | None) -> Call:
+    body: dict[str, Any] = {"scope": scope.body()}
+    if name is not None:
+        body["name"] = name
+    if entity_type is not None:
+        body["type"] = entity_type
+    return Call("PATCH", f"/v1/entities/{entity_id}", models.EntityChange, json=body)
+
+
+def add_alias(scope: Scope, entity_id: UUID, alias: str) -> Call:
+    return Call(
+        "POST", f"/v1/entities/{entity_id}/aliases", models.EntityChange, json={"scope": scope.body(), "alias": alias}
+    )
+
+
+def remove_alias(scope: Scope, entity_id: UUID, alias: str) -> Call:
+    return Call(
+        "DELETE",
+        f"/v1/entities/{entity_id}/aliases/{quote(alias, safe='')}",
+        models.EntityChange,
+        params=dict(scope.body()),
+    )
+
+
+def keep_apart(scope: Scope, entity_id: UUID, candidate_id: UUID) -> Call:
+    return Call(
+        "POST",
+        "/v1/entity-candidates/keep-apart",
+        models.DistinctResult,
+        json={"scope": scope.body(), "entity_id": str(entity_id), "candidate_id": str(candidate_id)},
+    )

@@ -61,13 +61,23 @@ _WALK = (
 )
 
 
-def resolve_visible(conn: Connection, project: Project, ref: ScopeRef, *, create: bool) -> list[UUID]:
-    segments = ref.segments()
+def _walk(conn: Connection, project: Project, segments: list[tuple[ScopeKind, str]]) -> list[UUID]:
     rows = conn.execute(
         _WALK,
         ([kind.value for kind, _ in segments], [name for _, name in segments], project.root_scope_id, project.id),
     ).fetchall()
-    path: list[UUID] = [row["id"] for row in rows]
+    return [row["id"] for row in rows]
+
+
+def known_visible(conn: Connection, project: Project, ref: ScopeRef) -> list[UUID] | None:
+    segments = ref.segments()
+    path = _walk(conn, project, segments)
+    return path[::-1] if len(path) == len(segments) + 1 else None
+
+
+def resolve_visible(conn: Connection, project: Project, ref: ScopeRef, *, create: bool) -> list[UUID]:
+    segments = ref.segments()
+    path = _walk(conn, project, segments)
     for kind, name in segments[len(path) - 1 :]:
         if not create:
             raise NotFoundError(f"scope {kind.value}={name!r} does not exist yet")

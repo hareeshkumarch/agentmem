@@ -7,6 +7,7 @@ from contextlib import contextmanager
 
 import psycopg
 import pytest
+from agentmem import Memory
 from agentmem_server.api.app import create_app
 from agentmem_server.config import EmbeddingSettings, RetrievalSettings, Settings
 from agentmem_server.db.migrate import migrate
@@ -148,3 +149,8 @@ def api_key(runtime: Runtime) -> str:
     with runtime.db.transaction(system=True) as conn:
         project = ensure_project(conn, "api-" + uuid.uuid4().hex)
         return issue_key(conn, project.id, "test")
+
+
+@pytest.fixture
+def memory(client: TestClient, api_key: str) -> Memory:
+    return Memory(api_key=api_key, user="hareesh", agent="support-bot", http_client=client)

@@ -369,12 +369,67 @@ class AsyncMemory:
         result: models.FactHistory = await self.send(calls.history(self._scope, fact_id))
         return result
 
+    async def entities(self, query: str | None = None, *, limit: int = 200) -> list[models.Entity]:
+        result: list[models.Entity] = await self.send(calls.entities(self._scope, query, limit))
+        return result
+
+    async def timeline(self, entity_id: UUID) -> models.EntityTimeline:
+        result: models.EntityTimeline = await self.send(calls.timeline(self._scope, entity_id))
+        return result
+
+    async def runs(self, *, parent_run_id: str | None = None, limit: int = 50) -> list[models.RunSummary]:
+        result: list[models.RunSummary] = await self.send(calls.runs(parent_run_id, limit))
+        return result
+
+    async def operations(self, *, run_id: str | None = None, limit: int = 100) -> list[models.Operation]:
+        result: list[models.Operation] = await self.send(calls.operations(run_id, limit))
+        return result
+
+    async def register_predicate(
+        self, name: str, cardinality: str, *, ttl_seconds: float | None = None, description: str = ""
+    ) -> models.Predicate:
+        result: models.Predicate = await self.send(
+            calls.register_predicate(name, cardinality, ttl_seconds, description)
+        )
+        return result
+
     async def possible_duplicates(self, entity_id: UUID | None = None) -> list[models.EntityCandidate]:
         result: list[models.EntityCandidate] = await self.send(calls.entity_candidates(self._scope, entity_id))
         return result
 
     async def merge_entities(self, source_id: UUID, *, into: UUID) -> models.MergeResult:
         result: models.MergeResult = await self.send(calls.merge_entities(self._scope, source_id, into))
+        return result
+
+    async def entity_profile(
+        self,
+        entity_id: UUID,
+        *,
+        as_of: datetime | None = None,
+        known_at: datetime | None = None,
+        limit: int = 200,
+    ) -> models.EntityProfile:
+        result: models.EntityProfile = await self.send(
+            calls.entity_profile(self._scope, entity_id, as_of, known_at, limit)
+        )
+        return result
+
+    async def edit_entity(
+        self, entity_id: UUID, *, name: str | None = None, entity_type: str | None = None
+    ) -> models.EntityChange:
+        result: models.EntityChange = await self.send(calls.edit_entity(self._scope, entity_id, name, entity_type))
+        return result
+
+    async def add_alias(self, entity_id: UUID, alias: str) -> models.EntityChange:
+        result: models.EntityChange = await self.send(calls.add_alias(self._scope, entity_id, alias))
+        return result
+
+    async def remove_alias(self, entity_id: UUID, alias: str) -> models.EntityChange:
+        result: models.EntityChange = await self.send(calls.remove_alias(self._scope, entity_id, alias))
+        return result
+
+    async def keep_apart(self, entity_id: UUID, candidate_id: UUID) -> models.DistinctResult:
+        result: models.DistinctResult = await self.send(calls.keep_apart(self._scope, entity_id, candidate_id))
         return result
 
     async def split_merge(self, merge_operation_id: UUID) -> models.SplitResult:

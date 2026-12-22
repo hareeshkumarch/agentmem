@@ -11,11 +11,6 @@ from fastapi.testclient import TestClient
 from .helpers import ScriptedExtractor, claim
 
 
-@pytest.fixture
-def memory(client: TestClient, api_key: str) -> Memory:
-    return Memory(api_key=api_key, user="hareesh", agent="support-bot", http_client=client)
-
-
 def test_requests_need_a_valid_key(client: TestClient):
     assert client.get("/v1/facts").status_code == 401
     response = client.get("/v1/facts", headers={"Authorization": "Bearer nope"})

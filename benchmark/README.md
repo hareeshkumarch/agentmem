@@ -205,6 +205,19 @@ The exact-vector variants moved by up to 10 ms between the two rounds on the sam
 
 0.7 is the default because it answers almost every one-hop question while the direct answer stays in the top 10 every time and first 176 times out of 200; when it is not first it is second. Search time stayed within run-to-run noise (22 to 25 ms p50). The drift suite stays at 2,300 of 2,300.
 
+### 300k facts, and where search time grows (Dec 22)
+
+Fresh seeds with the Dec 22 code, 4 writers, `hashing` embedder, HNSW half-precision index, link expansion on. Milliseconds, p50 / p95.
+
+| Run | Facts written | Rows in searched scope | Writes per second | Write | Search | Context |
+|---|---|---|---|---|---|---|
+| `latency-100k-dec22.json` | 100,000 | 26,868 | 107 | 33 / 64 | 39 / 49 | 39 / 48 |
+| `latency-300k-dec22.json` | 300,000 | 80,367 | 111 | 29 / 72 | 62 / 76 | 62 / 77 |
+
+Writes do not slow down with size. Search does: three times the data made it about 1.6 times slower. Timing each step one after another on the 100k database (mean ms over the same 200 queries): full-text ranking 21, vector ranking 16, finding names in the query 11, entity facts 4, linked facts 1. The full-text step grows the most, because questions such as "who works at Northwind" share common words ("works", "at") with about a quarter of all facts, and every match is ranked.
+
+Migration 0021 replaces the full-text index with one keyed by scope and text (`btree_gin`), so a search only walks matches in the scopes it can see. On the same 100k database (`latency-100k-dec22-reuse-before.json` against `latency-100k-dec22-scoped-text-index.json`) the example query above went from 26 ms to 10 ms, but whole searches only from 38 / 93 to 37 / 46 ms, because the channels run at the same time and the vector step is about as long. Matches inside the searched scope are still all ranked, so search keeps growing with the size of one user's own memory. Bounding that needs a ranking that skips very common words, which is not built.
+
 ### Recall (`recall.py`)
 
 ```bash

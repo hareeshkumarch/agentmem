@@ -303,6 +303,32 @@ Link expansion now repeats up to `AGENTMEM_RETRIEVAL_LINK_HOPS` times (default 2
 
 Two hops put the answer among the results every time, which is what a context call with a large k hands the model, but rarely in the top 10: facts about other people who share a first or last name with the person asked about rank above it. Ranking paths by the relation they follow is not built.
 
+### The search fixes at 300k facts (Dec 22, later)
+
+The 300k database (325,810 rows, 81,849 in the searched scope, pgvector 0.6.0 on this machine) was seeded with the code from before the three search changes, measured twice, then migrated and measured twice with the new code. Milliseconds, p50 / p95:
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Search, before | 79.8 / 94.6 | 71.9 / 86.5 |
+| Search, after | 53.8 / 86.8 | 54.4 / 86.3 |
+| Context, before | 76.5 / 90.0 | 75.9 / 88.0 |
+| Context, after | 55.5 / 74.1 | 55.7 / 75.7 |
+
+Each step timed alone over the same 100 questions, p50 / p95:
+
+| Step | 100k | 300k |
+|---|---|---|
+| Old text ranking | 30.9 / 37.5 | 73.4 / 85.4 |
+| New text step | 11.4 / 16.3 | 12.1 / 19.2 |
+| Vector (0.6 over-fetch rounds) | 22.4 / 32.7 | 22.8 / 40.3 |
+| Names and their facts | 13.2 / 31.8 | 29.9 / 54.9 |
+
+The text step no longer grows with memory size. The name step now does: a question with common name fragments reads tens of thousands of trigram postings (61,176 for one question at 300k) before the similarity check, so it is the longest step at 300k and the next thing to bound.
+
+Its plan also showed Postgres compiling that query with JIT, which cost about 20 ms on one question. JIT pays off for long analytic queries, not for these, so service connections now set `jit = off` (`AGENTMEM_DATABASE_JIT=true` turns it back on). With it off: search 52.7 / 77.3, context 58.1 / 72.2 (`latency-300k-dec22-after-no-jit.json`).
+
+Files: `latency-300k-dec22-before-*.json`, `latency-300k-dec22-after-*.json`.
+
 ### Recall (`recall.py`)
 
 ```bash

@@ -153,6 +153,7 @@ class Settings(BaseSettings):
     reader_pool_max_size: int = Field(default=8, ge=0, le=100)
     database_role: str = "agentmem_app"
     statement_timeout_ms: int = 30_000
+    database_jit: bool = False
     idempotency_retention_hours: int = Field(default=24, ge=1)
     batch_max_items: int = Field(default=500, ge=1, le=10_000)
     max_request_bytes: int = Field(default=16 * 1024 * 1024, ge=1024)

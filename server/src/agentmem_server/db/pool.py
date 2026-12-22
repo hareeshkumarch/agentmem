@@ -27,10 +27,11 @@ def vector_param(values: Sequence[float]) -> NDArray[np.float32]:
     return np.asarray(values, dtype=np.float32)
 
 
-def _configure(statement_timeout_ms: int, role: str) -> Any:
+def _configure(statement_timeout_ms: int, role: str, jit: bool) -> Any:
     def configure(conn: psycopg.Connection[Any]) -> None:
         register_vector(conn)
         conn.execute(sql.SQL("SET statement_timeout = {}").format(sql.Literal(int(statement_timeout_ms))))
+        conn.execute(sql.SQL("SET jit = {}").format(sql.Literal("on" if jit else "off")))
         conn.execute("SET TIME ZONE 'UTC'")
         if role:
             conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(role)))
@@ -65,7 +66,7 @@ class Database:
             min_size=settings.pool_min_size,
             max_size=settings.pool_max_size,
             kwargs={"row_factory": dict_row, "autocommit": False},
-            configure=_configure(settings.statement_timeout_ms, settings.database_role),
+            configure=_configure(settings.statement_timeout_ms, settings.database_role, settings.database_jit),
             open=False,
         )
         self._reader_size = settings.reader_pool_max_size
@@ -75,7 +76,7 @@ class Database:
                 min_size=0,
                 max_size=self._reader_size,
                 kwargs={"row_factory": dict_row, "autocommit": False},
-                configure=_configure(settings.statement_timeout_ms, settings.database_role),
+                configure=_configure(settings.statement_timeout_ms, settings.database_role, settings.database_jit),
                 open=False,
             )
             if self._reader_size > 0

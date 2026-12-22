@@ -240,3 +240,47 @@ def test_sdk_queues_and_waits_for_a_job(client: TestClient, api_key: str, extrac
     assert [job.id for job in memory.jobs(status="succeeded")] == [queued.id]
     with pytest.raises(Exception, match="only failed, dead or cancelled"):
         memory.retry_job(queued.id)
+
+
+def test_a_job_longer_than_its_lease_keeps_it_and_runs_once(runtime: Runtime, project: Project):
+    rescuer_claims: list[bool] = []
+    rt_holder: list[Runtime] = []
+
+    def slow() -> None:
+        time.sleep(0.5)
+        with rt_holder[0].db.transaction(system=True) as conn:
+            rescuer_claims.append(job_store.claim_next(conn, "rescuer", lease_seconds=5) is not None)
+        time.sleep(0.5)
+
+    extractor = FlakyExtractor([], on_extract=slow)
+    rt = with_extractor(runtime, extractor, lease_seconds=0.4, heartbeat_seconds=0.1)
+    rt_holder.append(rt)
+    job_id = submit(rt, project)
+    assert JobWorker(rt, "slow").run_once()
+    view = status_of(rt, project, job_id)
+    assert view.status is JobStatus.SUCCEEDED
+    assert view.attempts == 1
+    assert rescuer_claims == [False]
+    assert len(extractor.requests) == 1
+
+
+def test_a_worker_that_lost_its_lease_writes_nothing(runtime: Runtime, project: Project):
+    holder: list[Runtime] = []
+
+    def taken_over() -> None:
+        with holder[0].db.transaction(system=True) as conn:
+            conn.execute("UPDATE jobs SET worker = 'rescuer' WHERE project_id = %s", (project.id,))
+        time.sleep(0.3)
+
+    extractor = FlakyExtractor([], on_extract=taken_over)
+    rt = with_extractor(runtime, extractor, lease_seconds=0.4, heartbeat_seconds=0.1)
+    holder.append(rt)
+    job_id = submit(rt, project)
+    assert JobWorker(rt, "slow").run_once()
+    assert current(rt, project, "lives_in") == []
+    assert status_of(rt, project, job_id).status is JobStatus.RUNNING
+
+
+def test_the_heartbeat_must_be_shorter_than_the_lease():
+    with pytest.raises(ValueError, match="heartbeat"):
+        JobSettings(lease_seconds=10, heartbeat_seconds=10)

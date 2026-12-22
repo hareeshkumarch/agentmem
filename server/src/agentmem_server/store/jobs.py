@@ -115,6 +115,17 @@ def claim_next(conn: Connection, worker: str, lease_seconds: float) -> ClaimedJo
     return ClaimedJob(**row) if row is not None else None
 
 
+def renew(conn: Connection, job_id: UUID, worker: str, lease_seconds: float) -> bool:
+    return (
+        conn.execute(
+            "UPDATE jobs SET lease_until = clock_timestamp() + make_interval(secs => %s), "
+            "updated_at = clock_timestamp() WHERE id = %s AND status = 'running' AND worker = %s",
+            (lease_seconds, job_id, worker),
+        ).rowcount
+        == 1
+    )
+
+
 def cancel_requested(conn: Connection, job_id: UUID, worker: str) -> bool:
     row = conn.execute("SELECT cancel_requested, worker FROM jobs WHERE id = %s", (job_id,)).fetchone()
     if row is None or row["worker"] != worker:

@@ -3,7 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentmem_server.domain.enums import EpisodeKind
@@ -102,9 +102,16 @@ class JobSettings(BaseSettings):
     workers: int = Field(default=1, ge=0, le=32)
     max_attempts: int = Field(default=5, ge=1, le=50)
     lease_seconds: float = Field(default=300.0, gt=0)
+    heartbeat_seconds: float = Field(default=60.0, gt=0)
     backoff_seconds: float = Field(default=2.0, ge=0)
     max_backoff_seconds: float = Field(default=600.0, ge=0)
     poll_seconds: float = Field(default=1.0, gt=0)
+
+    @model_validator(mode="after")
+    def _heartbeat_inside_lease(self) -> JobSettings:
+        if self.heartbeat_seconds >= self.lease_seconds:
+            raise ValueError("jobs.heartbeat_seconds must be shorter than jobs.lease_seconds")
+        return self
 
 
 class EraseSettings(BaseSettings):

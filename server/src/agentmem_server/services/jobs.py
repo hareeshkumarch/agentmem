@@ -31,6 +31,41 @@ logger = logging.getLogger("agentmem.jobs")
 INGEST = "ingest"
 
 
+class LeaseLostError(Exception):
+    pass
+
+
+class _Heartbeat:
+    def __init__(self, runtime: Runtime, job: ClaimedJob, worker: str) -> None:
+        self._rt = runtime
+        self._job = job
+        self._worker = worker
+        self._stop = threading.Event()
+        self.lost = threading.Event()
+        self._thread = threading.Thread(target=self._beat, name=f"agentmem-lease-{job.id}", daemon=True)
+
+    def _beat(self) -> None:
+        settings = self._rt.settings.jobs
+        while not self._stop.wait(settings.heartbeat_seconds):
+            try:
+                with self._rt.db.transaction(system=True) as conn:
+                    kept = job_store.renew(conn, self._job.id, self._worker, settings.lease_seconds)
+            except Exception:
+                logger.exception("job %s could not renew its lease", self._job.id)
+                continue
+            if not kept:
+                self.lost.set()
+                return
+
+    def __enter__(self) -> _Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._stop.set()
+        self._thread.join()
+
+
 def _request_hash(scope: dict[str, Any], payload: dict[str, Any]) -> str:
     canonical = json.dumps({"scope": scope, "payload": payload}, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode()).hexdigest()
@@ -104,8 +139,10 @@ class JobWorker:
             return
         self._finish(job, JobStatus.DEAD if retryable else JobStatus.FAILED, error_code=code, error=message)
 
-    def _checkpoint(self, job: ClaimedJob) -> Callable[[], None]:
+    def _checkpoint(self, job: ClaimedJob, heartbeat: _Heartbeat) -> Callable[[], None]:
         def check() -> None:
+            if heartbeat.lost.is_set():
+                raise LeaseLostError(f"job {job.id} was taken over by another worker")
             with self._rt.db.read(job.project_id) as conn:
                 stop = job_store.cancel_requested(conn, job.id, self.name)
             if stop:
@@ -146,7 +183,12 @@ class JobWorker:
         ctx = WriteContext(
             actor=job.actor, run_id=job.run_id, step=job.step, idempotency=claim, parent_run_id=job.parent_run_id
         )
-        checkpoint = self._checkpoint(job)
+        with _Heartbeat(self._rt, job, self.name) as heartbeat:
+            self._attempt(job, claim, ctx, self._checkpoint(job, heartbeat))
+
+    def _attempt(
+        self, job: ClaimedJob, claim: IdempotencyClaim, ctx: WriteContext, checkpoint: Callable[[], None]
+    ) -> None:
         try:
             checkpoint()
             with self._rt.db.read(job.project_id) as conn:
@@ -158,6 +200,8 @@ class JobWorker:
                 ctx,
                 checkpoint=checkpoint,
             )
+        except LeaseLostError as exc:
+            logger.warning("%s; %s stopped before writing", exc, self.name)
         except CancelledError as exc:
             self._finish(job, JobStatus.CANCELLED, error_code=exc.code, error=str(exc))
         except IdempotencyRaceError:

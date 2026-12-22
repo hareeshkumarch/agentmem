@@ -68,6 +68,24 @@ def seed(api: str, key: str) -> None:
             valid_from=_day("2025-09-01"),
             source_kind="user_message",
         )
+        memory.remember_fact(
+            "Priya",
+            "lives_in",
+            entity="Chennai",
+            entity_type="city",
+            cardinality="one",
+            valid_from=_day("2025-02-01"),
+            source_kind="user_message",
+        )
+        memory.remember_fact(
+            "Priyanka",
+            "lives_in",
+            entity="Pune",
+            entity_type="city",
+            cardinality="one",
+            valid_from=_day("2025-04-01"),
+            source_kind="user_message",
+        )
         with memory.run(RUN) as run:
             run.remember_fact(
                 "Hareesh",

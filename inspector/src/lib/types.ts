@@ -190,6 +190,19 @@ export type MergeResult = {
   moved_aliases: string[];
 };
 
+export type EntityChange = { operation_id: string | null; entity: Entity };
+
+export type DistinctResult = { operation_id: string; entity: EntityRef; candidate: EntityRef };
+
+export type EntityProfile = {
+  entity: Entity;
+  as_of: string | null;
+  known_at: string | null;
+  facts: Fact[];
+  mentioned_in: Fact[];
+  more: boolean;
+};
+
 export type SplitResult = { operation_id: string; restored: EntityRef; moved_facts: number; restored_aliases: string[] };
 
 export type JobStatus = "queued" | "running" | "succeeded" | "failed" | "dead" | "cancelled";

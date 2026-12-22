@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { EntityTools } from "@/components/entity-tools";
 import { FactRow } from "@/components/fact-row";
 import { Empty, ErrorNote, Loading, SectionTitle } from "@/components/states";
 import { DualTimeChart } from "@/components/time-chart";
@@ -33,6 +34,7 @@ export function EntityTimeline() {
       {timeline.data ? (
         <>
           <h1 className="bg-white px-4 py-3 text-lg text-slate-900">{timeline.data.entity.name}</h1>
+          <EntityTools entityId={entityId} />
           {timeline.data.facts.length === 0 ? <Empty>No facts about this entity in this scope.</Empty> : null}
           {byPredicate(timeline.data.facts).map(([predicate, facts]) => (
             <section key={predicate} className="mt-3 bg-white">

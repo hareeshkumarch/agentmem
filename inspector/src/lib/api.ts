@@ -61,7 +61,7 @@ export async function get<T>(path: string, query: Query = {}): Promise<T> {
   return decode<T>(await fetch(buildUrl(path, query), { cache: "no-store" }));
 }
 
-async function send<T>(method: "POST" | "PUT", path: string, body: unknown, query: Query): Promise<T> {
+async function send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body: unknown, query: Query): Promise<T> {
   return decode<T>(
     await fetch(buildUrl(path, query), {
       method,
@@ -77,4 +77,12 @@ export function post<T>(path: string, body: unknown, query: Query = {}): Promise
 
 export function put<T>(path: string, body: unknown): Promise<T> {
   return send<T>("PUT", path, body, {});
+}
+
+export function patch<T>(path: string, body: unknown): Promise<T> {
+  return send<T>("PATCH", path, body, {});
+}
+
+export function remove<T>(path: string, query: Query = {}): Promise<T> {
+  return send<T>("DELETE", path, null, query);
 }

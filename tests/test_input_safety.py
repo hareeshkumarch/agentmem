@@ -22,7 +22,12 @@ def _headers(api_key: str) -> dict[str, str]:
 
 
 def _fact(**changes: object) -> dict[str, object]:
-    fact: dict[str, object] = {"subject": "Hareesh", "predicate": "home", "object": {"entity": "Hyderabad"}, "cardinality": "one"}
+    fact: dict[str, object] = {
+        "subject": "Hareesh",
+        "predicate": "home",
+        "object": {"entity": "Hyderabad"},
+        "cardinality": "one",
+    }
     fact.update(changes)
     return {"scope": {"user": "hareesh"}, "fact": fact}
 

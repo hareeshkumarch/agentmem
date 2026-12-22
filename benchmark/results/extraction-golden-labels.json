@@ -1,9 +1,9 @@
 {
-  "cases": 45,
-  "episodes": 122,
-  "labelled_claims": 136,
+  "cases": 46,
+  "episodes": 125,
+  "labelled_claims": 140,
   "extractor": "golden-labels/1",
-  "state_accuracy": 0.9896,
+  "state_accuracy": 0.9901,
   "by_category": {
     "conversation": {
       "cases": 4,
@@ -51,9 +51,9 @@
       "expectations_met": 5
     },
     "relative_date": {
-      "cases": 6,
-      "expectations": 13,
-      "expectations_met": 13
+      "cases": 7,
+      "expectations": 18,
+      "expectations_met": 18
     },
     "third_party": {
       "cases": 4,
@@ -90,7 +90,7 @@
   "known_limitations": {
     "two-people-one-name": "Two different people both called Priya resolve to one entity, because nothing in a claim tells the resolver they differ."
   },
-  "recorded_at": "2026-12-22T07:56:55.747673+00:00",
+  "recorded_at": "2026-12-22T08:05:58.761312+00:00",
   "environment": {
     "cpu_count": 4,
     "memory_gib": 15.7,

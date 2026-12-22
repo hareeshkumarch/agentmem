@@ -214,7 +214,7 @@ def _apply_actions(
     result_id: UUID | None = None
     for action in decision.actions:
         if isinstance(action, Reinforce):
-            fact_store.reinforce(conn, action.fact_id, action.confidence, stamp)
+            fact_store.reinforce(conn, action.fact_id, action.confidence, stamp, claim.observed_at)
             fact_store.add_source(conn, action.fact_id, source.episode_id, source.span, source.extractor_version)
             touched.append(action.fact_id)
             result_id = action.fact_id
@@ -279,6 +279,7 @@ def _insert(
             valid_to=action.valid_to,
             valid_from_precision=precision,
             origin=claim.origin,
+            first_observed_at=claim.observed_at,
             end_reason=action.end_reason,
         ),
         stamp,

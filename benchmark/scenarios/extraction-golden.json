@@ -3036,5 +3036,103 @@
     ]
    }
   ]
+ },
+ {
+  "id": "undated-not-before-first-mention",
+  "category": "relative_date",
+  "author": "Kavya",
+  "predicates": {
+   "subscribes_to": "many",
+   "lives_in": "one"
+  },
+  "episodes": [
+   {
+    "at": "2025-01-01T09:00:00Z",
+    "text": "I live in Madurai and pay for Spotify.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "lives_in",
+      "e": "Madurai",
+      "et": "city",
+      "statement": "Kavya lives in Madurai."
+     },
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "Spotify",
+      "et": "service",
+      "statement": "Kavya subscribes to Spotify."
+     }
+    ]
+   },
+   {
+    "at": "2025-03-05T09:00:00Z",
+    "text": "I'm on JioCinema now as well.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "subscribes_to",
+      "e": "JioCinema",
+      "et": "service",
+      "statement": "Kavya subscribes to JioCinema."
+     }
+    ]
+   },
+   {
+    "at": "2025-06-01T09:00:00Z",
+    "text": "I moved to Chennai in February, forgot to mention.",
+    "claims": [
+     {
+      "s": "Kavya",
+      "p": "lives_in",
+      "e": "Chennai",
+      "et": "city",
+      "from": "2025-02-01",
+      "prec": "month",
+      "statement": "Kavya lives in Chennai."
+     }
+    ]
+   }
+  ],
+  "expect": [
+   {
+    "s": "Kavya",
+    "p": "subscribes_to",
+    "values": [
+     "JioCinema",
+     "Spotify"
+    ]
+   },
+   {
+    "s": "Kavya",
+    "p": "subscribes_to",
+    "as_of": "2025-02-01",
+    "values": [
+     "Spotify"
+    ]
+   },
+   {
+    "s": "Kavya",
+    "p": "subscribes_to",
+    "as_of": "2024-12-01",
+    "values": []
+   },
+   {
+    "s": "Kavya",
+    "p": "lives_in",
+    "values": [
+     "Chennai"
+    ]
+   },
+   {
+    "s": "Kavya",
+    "p": "lives_in",
+    "as_of": "2025-01-15",
+    "values": [
+     "Madurai"
+    ]
+   }
+  ]
  }
 ]

@@ -13,3 +13,4 @@ benchmark/results/raw/
 inspector/next-env.d.ts
 inspector/playwright-report/
 inspector/test-results/
+e2e.pids

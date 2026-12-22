@@ -48,6 +48,7 @@ class NewFact:
     valid_to: datetime | None
     valid_from_precision: TimePrecision
     origin: ClaimOrigin
+    first_observed_at: datetime
     end_reason: EndReason | None = None
 
 
@@ -123,10 +124,12 @@ def time_clause(time: TimeFilter, alias: str = "f") -> tuple[str, list[Any]]:
             )
         else:
             clauses.append(
-                f"({alias}.valid_from IS NULL OR {alias}.valid_from <= %s) "
+                f"(({alias}.valid_from IS NULL AND ({alias}.first_observed_at IS NULL "
+                f"OR {alias}.first_observed_at <= %s OR {alias}.valid_to <= {alias}.first_observed_at)) "
+                f"OR {alias}.valid_from <= %s) "
                 f"AND ({alias}.valid_to IS NULL OR {alias}.valid_to > %s)"
             )
-            params.extend([instant, instant])
+            params.extend([instant, instant, instant])
     return " AND ".join(clauses), params
 
 
@@ -177,8 +180,8 @@ def insert_fact(conn: Connection, fact: NewFact, stamp: datetime) -> UUID:
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
         "object_value, value_type, statement, confidence, trust, status, valid_from, valid_to, valid_from_precision, "
-        "origin, recorded_at, last_confirmed_at, end_reason) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "origin, recorded_at, last_confirmed_at, end_reason, first_observed_at) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
         "RETURNING id",
         (
             fact.lineage_id or uuid4(),
@@ -201,6 +204,7 @@ def insert_fact(conn: Connection, fact: NewFact, stamp: datetime) -> UUID:
             stamp,
             stamp,
             fact.end_reason.value if fact.end_reason is not None else None,
+            fact.first_observed_at,
         ),
     )
     fact_id: UUID = row["id"]
@@ -225,10 +229,10 @@ def new_version(
         conn,
         "INSERT INTO facts (lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, "
         "object_value, value_type, statement, confidence, trust, status, end_reason, valid_from, valid_to, "
-        "valid_from_precision, last_confirmed_at, reinforcement_count, origin, recorded_at) "
+        "valid_from_precision, last_confirmed_at, reinforcement_count, origin, recorded_at, first_observed_at) "
         "SELECT lineage_id, project_id, scope_id, subject_id, predicate, cardinality, object_entity_id, object_value, "
         "value_type, statement, confidence, trust, %s, %s, valid_from, %s, valid_from_precision, last_confirmed_at, "
-        "reinforcement_count, origin, %s FROM facts WHERE id = %s RETURNING id",
+        "reinforcement_count, origin, %s, first_observed_at FROM facts WHERE id = %s RETURNING id",
         (status.value, end_reason.value if end_reason is not None else None, valid_to, stamp, fact_id),
     )
     version_id: UUID = row["id"]
@@ -247,11 +251,12 @@ def new_version(
     return version_id
 
 
-def reinforce(conn: Connection, fact_id: UUID, confidence: float, stamp: datetime) -> None:
+def reinforce(conn: Connection, fact_id: UUID, confidence: float, stamp: datetime, observed_at: datetime) -> None:
     conn.execute(
         "UPDATE facts SET confidence = %s, last_confirmed_at = greatest(last_confirmed_at, %s), "
+        "first_observed_at = least(coalesce(first_observed_at, %s), %s), "
         "reinforcement_count = reinforcement_count + 1 WHERE id = %s",
-        (confidence, stamp, fact_id),
+        (confidence, stamp, observed_at, observed_at, fact_id),
     )
 
 

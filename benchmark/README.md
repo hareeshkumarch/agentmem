@@ -238,7 +238,7 @@ The overall numbers are identical. Per question, 6 of the "employer and hobbies"
 
 ## Extraction golden set (`extraction.py`)
 
-`scenarios/extraction-golden.json` holds 45 hand-written conversations (122 episodes, 136 labelled claims) about moves, job changes, corrections, negations, relative dates ("last month", "two weeks ago"), many-valued facts, people other than the user, names in different spellings, sources of different trust, and small talk that should produce nothing. Each episode lists the claims a correct extractor would return, and each conversation lists what memory should hold at the end and at past dates.
+`scenarios/extraction-golden.json` holds 46 hand-written conversations (125 episodes, 140 labelled claims) about moves, job changes, corrections, negations, relative dates ("last month", "two weeks ago"), many-valued facts, people other than the user, names in different spellings, sources of different trust, and small talk that should produce nothing. Each episode lists the claims a correct extractor would return, and each conversation lists what memory should hold at the end and at past dates.
 
 ```bash
 uv run python -m benchmark.extraction --out benchmark/results/extraction-golden-labels.json
@@ -247,9 +247,9 @@ AGENTMEM_EXTRACTION_PROVIDER=anthropic ANTHROPIC_API_KEY=... uv run python -m be
 
 Without `--model` the labels are fed through the real ingest path, which checks everything after extraction: resolution, entity matching, time handling and trust. `tests/test_extraction_golden.py` runs this for every conversation in CI. With `--model` the configured model extracts each episode instead, and the report adds claim precision, claim recall and how often a labelled start date was right to its stated precision, next to the same end-state checks. No model run has been recorded yet, because this environment has no model key.
 
-`extraction-golden-labels.json` (labels replayed): 95 of 96 end-state checks right. The one miss is a known limit, kept as an expected failure in the test: two different people called Priya become one entity, because nothing in a claim tells them apart.
+`extraction-golden-labels.json` (labels replayed): 100 of 101 end-state checks right. The one miss is a known limit, kept as an expected failure in the test: two different people called Priya become one entity, because nothing in a claim tells them apart.
 
-While building the set, one more behaviour showed up: a fact stated without a start date is treated as true since an unknown time, so asking about a date before it was ever mentioned still returns it. Giving such facts the episode time as their start was tried and reverted, because it broke the more common case of a later message that dates a change earlier ("I report to Rahul now, Ravi moved teams in January" after "my manager is Ravi"). The labels give event-like statements ("signed up", "adopted") the episode date, which is what a good extractor should do.
+Undated facts. Earlier, a fact stated without a start date counted as true since an unknown time, so asking about a date before it was ever mentioned still returned it. Using the episode time as its start was tried and reverted, because it broke a later message that dates a change earlier ("I report to Rahul now, Ravi moved teams in January" after "my manager is Ravi"). Each fact now keeps the time it was first mentioned apart from its start date. An undated fact counts from its first mention, unless it had already ended before that mention ("I moved from Pune to Hyderabad on 2 December", said on the 9th), because then the message was reporting the past and the start stays unknown. The ordering of versions still treats an unknown start as unknown, so the Ravi then Rahul case keeps working. Case `undated-not-before-first-mention` checks this; on the code before the change the labels scored 98 of 101 (0.9703).
 
 ## Drift evaluation (`drift.py`)
 

@@ -187,3 +187,24 @@ def test_an_early_ending_bounds_a_value_that_arrives_later(runtime, project):
     WriteService(runtime).retract(project, USER, ending_id, RetractionInput(reason="mistake"), WriteContext())
     remember(runtime, project, "works_at", "Acme", start=now - timedelta(days=5))
     assert displays(current(runtime, project, "works_at")) == ["Acme"]
+
+
+def test_an_undated_fact_is_not_claimed_before_it_was_first_seen(runtime, project):
+    before = db_now(runtime)
+    remember(runtime, project, "nickname", value="Harry")
+    assert displays(current(runtime, project, "nickname")) == ["Harry"]
+    assert current(runtime, project, "nickname", TimeFilter(as_of=before - timedelta(seconds=1))) == []
+
+
+def test_a_later_message_that_dates_a_change_earlier_still_wins(runtime, project):
+    remember(runtime, project, "reports_to", "Ravi")
+    remember(runtime, project, "reports_to", "Rahul", start=db_now(runtime) - timedelta(days=30))
+    assert displays(current(runtime, project, "reports_to")) == ["Rahul"]
+
+
+def test_an_undated_fact_that_ended_before_it_was_mentioned_keeps_an_open_start(runtime, project):
+    remember(runtime, project, "lives_in", "Pune")
+    moved = db_now(runtime) - timedelta(days=30)
+    remember(runtime, project, "lives_in", "Hyderabad", start=moved)
+    earlier = TimeFilter(as_of=moved - timedelta(days=30))
+    assert displays(current(runtime, project, "lives_in", earlier)) == ["Pune"]

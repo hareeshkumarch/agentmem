@@ -218,6 +218,37 @@ Writes do not slow down with size. Search does: three times the data made it abo
 
 Migration 0021 replaces the full-text index with one keyed by scope and text (`btree_gin`), so a search only walks matches in the scopes it can see. On the same 100k database (`latency-100k-dec22-reuse-before.json` against `latency-100k-dec22-scoped-text-index.json`) the example query above went from 26 ms to 10 ms, but whole searches only from 38 / 93 to 37 / 46 ms, because the channels run at the same time and the vector step is about as long. Matches inside the searched scope are still all ranked, so search keeps growing with the size of one user's own memory. Bounding that needs a ranking that skips very common words, which is not built.
 
+### Full-text step that skips common words (Dec 22, later)
+
+Row-level security made the scoped full-text index of migration 0021 unusable by the service: `@@` is not marked leakproof, so Postgres must check the project policy before it may test a row's words, and it never used the index for the word part. A query as the service role filtered every fact in the scope (seen in `EXPLAIN ANALYZE`); the 26 to 10 ms result above was measured without the policy. Rare words were the worst case, because `LIMIT` never stopped the scan early.
+
+Migration 0023 adds `fact_terms`, one row per distinct word of each statement, kept in step by triggers on `facts` and removed with the fact by a cascading foreign key (erase verification counts it). Its lookup index carries `project_id`, so word lookups are index-only scans under the policy. The unused GIN index is dropped. The text step (`retrieval/lexical.py`) now:
+
+1. counts how many of the newest 1,000 facts in the searched scopes hold each query word (`AGENTMEM_RETRIEVAL_TEXT_SAMPLE`);
+2. treats a word held by more than 20% of them as common (`AGENTMEM_RETRIEVAL_TEXT_COMMON_SHARE`);
+3. takes at most 200 facts per uncommon word as candidates (`AGENTMEM_RETRIEVAL_TEXT_TERM_CANDIDATES`), and scores each by the sum of BM25 inverse document frequencies of every query word it holds, common words included;
+4. when no uncommon word matches, returns facts that hold all the common words.
+
+So a search reads a bounded number of rows whatever the memory size: the sample, the candidates and their word lookups. A word missing from the sample still finds older facts, because it counts as uncommon.
+
+Same 100k database, 100 benchmark questions, text step alone, milliseconds:
+
+| | p50 | p95 | max |
+|---|---|---|---|
+| Old ranking (`ts_rank` over every match) | 21.4 | 27.3 | 45.3 |
+| New text step | 7.9 | 10.8 | 45.9 |
+
+On the same machine the other steps took 19 ms (vector, pgvector 0.6 over-fetch rounds) and 12 ms (names). Whole searches, alternating old and new code on the same database (`latency-100k-dec22-text-before-*.json`, `latency-100k-dec22-text-after-*.json`):
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Search p50 / p95, before | 32.6 / 90.4 | 34.6 / 41.1 |
+| Search p50 / p95, after | 31.0 / 40.9 | 30.5 / 38.9 |
+| Context p50 / p95, before | 37.7 / 45.3 | 37.0 / 44.5 |
+| Context p50 / p95, after | 33.3 / 43.7 | 34.3 / 44.6 |
+
+End to end the gain is 2 to 4 ms because the steps run at the same time and the vector and name steps are now the longest. The word table costs space: 598,720 rows and 136 MB at 100k facts.
+
 ### Recall (`recall.py`)
 
 ```bash

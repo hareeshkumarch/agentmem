@@ -598,6 +598,9 @@ class EraseService:
             "fact_sources": _count(
                 conn, "SELECT count(*) AS n FROM fact_sources WHERE fact_id = ANY(%s)", erased_ids["facts"]
             ),
+            "fact_terms": _count(
+                conn, "SELECT count(*) AS n FROM fact_terms WHERE fact_id = ANY(%s)", erased_ids["facts"]
+            ),
             "entities": _count(conn, "SELECT count(*) AS n FROM entities WHERE id = ANY(%s)", erased_ids["entities"]),
             "entity_embeddings": _count(
                 conn,

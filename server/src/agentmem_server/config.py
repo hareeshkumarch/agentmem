@@ -77,6 +77,9 @@ class RetrievalSettings(BaseSettings):
     recency_half_life_days: float = 30.0
     entity_match_threshold: float = Field(default=0.6, gt=0.0, le=1.0)
     fuzzy_threshold: float = 0.2
+    text_sample: int = Field(default=1000, ge=1)
+    text_common_share: float = Field(default=0.2, gt=0.0, le=1.0)
+    text_term_candidates: int = Field(default=200, ge=1)
     fuzzy_statements: bool = False
     change_note_window_days: float = 30.0
     default_k: int = 10

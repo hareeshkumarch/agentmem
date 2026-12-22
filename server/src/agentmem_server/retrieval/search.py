@@ -14,6 +14,7 @@ from agentmem_server.db.pool import Connection, vector_param
 from agentmem_server.domain.models import FactFilter, FactView, TimeFilter
 from agentmem_server.domain.reads import SearchHit
 from agentmem_server.retrieval.fusion import FusedCandidate, recency_factor, reciprocal_rank_fusion
+from agentmem_server.retrieval.lexical import text_ranked
 from agentmem_server.store import facts as fact_store
 from agentmem_server.store.entities import entities_named_in
 from agentmem_server.store.predicates import predicate_name
@@ -143,22 +144,6 @@ def _indexed_vector_ranked(
         fetch = max(window * settings.vector_overfetch_growth, projected)
 
 
-def _text_ranked(
-    conn: Connection, visible: Sequence[UUID], clause: fact_store.Clause, terms: Sequence[str], limit: int
-) -> list[UUID]:
-    if not terms:
-        return []
-    where, params = clause.where, list(clause.params)
-    tsquery = " | ".join(f"'{term}'" for term in terms)
-    rows = conn.execute(
-        "SELECT f.id FROM facts f, to_tsquery('simple', %s) q "
-        f"WHERE f.scope_id = ANY(%s) AND {where} AND f.search_vector @@ q "
-        "ORDER BY ts_rank(f.search_vector, q) DESC, f.id LIMIT %s",
-        [tsquery, list(visible), *params, limit],
-    ).fetchall()
-    return [row["id"] for row in rows]
-
-
 def _fuzzy_ranked(
     conn: Connection, visible: Sequence[UUID], clause: fact_store.Clause, query: str, threshold: float, limit: int
 ) -> list[UUID]:
@@ -263,7 +248,16 @@ def search_facts(
 
     channels: dict[str, Callable[[Connection], list[UUID]]] = {
         "vector": vector_channel,
-        "text": lambda channel: _text_ranked(channel, visible, clause, query_terms(query), pool),
+        "text": lambda channel: text_ranked(
+            channel,
+            visible,
+            clause,
+            query_terms(query),
+            sample=settings.text_sample,
+            common_share=settings.text_common_share,
+            per_term=max(settings.text_term_candidates, pool),
+            limit=pool,
+        ),
         "entity": entity_channel,
     }
     if settings.fuzzy_statements:

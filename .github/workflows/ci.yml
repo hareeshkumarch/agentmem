@@ -31,6 +31,15 @@ jobs:
       - run: uv run mypy server/src sdk/src mcp/src benchmark
       - run: uv run pytest -q
 
+  python-container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv python install 3.12
+      - run: uv sync
+      - run: uv run pytest -q
+
   inspector:
     runs-on: ubuntu-latest
     defaults:

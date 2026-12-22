@@ -163,10 +163,10 @@ uv sync
 uv run python tools/check_rules.py
 uv run ruff format --check . && uv run ruff check .
 uv run mypy server/src sdk/src mcp/src benchmark
-AGENTMEM_TEST_ADMIN_URL=postgresql://agentmem:agentmem@localhost:5432/postgres uv run pytest -q
+uv run pytest -q
 ```
 
-Tests create a throwaway database per run, so they need a Postgres role that can create databases and the `vector`, `btree_gist` and `pg_trgm` extensions.
+Tests create a throwaway database per run. They use `AGENTMEM_TEST_ADMIN_URL` when it is set, then a Postgres on `localhost:5432` with the `agentmem` role if one answers, and otherwise start `pgvector/pgvector:pg16` in Docker through testcontainers, so Docker alone is enough. The role needs to create databases and the `vector`, `btree_gist`, `btree_gin` and `pg_trgm` extensions. CI runs the suite both against a Postgres service and with Docker only.
 
 ## Honest limits
 

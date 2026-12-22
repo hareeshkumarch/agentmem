@@ -21,28 +21,54 @@ from fastapi.testclient import TestClient
 
 from .helpers import ScriptedExtractor
 
-ADMIN_URL = os.environ.get("AGENTMEM_TEST_ADMIN_URL", "postgresql://agentmem:agentmem@localhost:5432/postgres")
+LOCAL_ADMIN_URL = "postgresql://agentmem:agentmem@localhost:5432/postgres"
+CONTAINER_IMAGE = os.environ.get("AGENTMEM_TEST_POSTGRES_IMAGE", "pgvector/pgvector:pg16")
 
 
-def _database_url(name: str) -> str:
-    base, _, _ = ADMIN_URL.rpartition("/")
+def _reachable(url: str) -> bool:
+    try:
+        with psycopg.connect(url, connect_timeout=2):
+            return True
+    except psycopg.OperationalError:
+        return False
+
+
+@pytest.fixture(scope="session")
+def admin_url() -> Iterator[str]:
+    configured = os.environ.get("AGENTMEM_TEST_ADMIN_URL")
+    if configured:
+        yield configured
+        return
+    if _reachable(LOCAL_ADMIN_URL):
+        yield LOCAL_ADMIN_URL
+        return
+    from testcontainers.community.postgres import PostgresContainer
+
+    with PostgresContainer(
+        CONTAINER_IMAGE, username="agentmem", password="agentmem", dbname="postgres", driver=None
+    ) as container:
+        yield container.get_connection_url()
+
+
+def _database_url(admin: str, name: str) -> str:
+    base, _, _ = admin.rpartition("/")
     return f"{base}/{name}"
 
 
 @contextmanager
-def _fresh_database() -> Iterator[str]:
+def _fresh_database(admin: str) -> Iterator[str]:
     name = "agentmem_test_" + uuid.uuid4().hex[:12]
-    with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-        admin.execute(f'CREATE DATABASE "{name}"')
-    url = _database_url(name)
+    with psycopg.connect(admin, autocommit=True) as conn:
+        conn.execute(f'CREATE DATABASE "{name}"')
+    url = _database_url(admin, name)
     conn = connect(url, vectors=False)
     migrate(conn)
     conn.close()
     try:
         yield url
     finally:
-        with psycopg.connect(ADMIN_URL, autocommit=True) as admin:
-            admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+        with psycopg.connect(admin, autocommit=True) as conn:
+            conn.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
 
 
 @contextmanager
@@ -65,8 +91,8 @@ def _runtime_for(url: str) -> Iterator[Runtime]:
 
 
 @pytest.fixture(scope="session")
-def database_url() -> Iterator[str]:
-    with _fresh_database() as url:
+def database_url(admin_url: str) -> Iterator[str]:
+    with _fresh_database(admin_url) as url:
         yield url
 
 
@@ -87,8 +113,8 @@ def runtime(database_url: str) -> Iterator[Runtime]:
 
 
 @pytest.fixture
-def isolated_runtime() -> Iterator[Runtime]:
-    with _fresh_database() as url, _runtime_for(url) as alone:
+def isolated_runtime(admin_url: str) -> Iterator[Runtime]:
+    with _fresh_database(admin_url) as url, _runtime_for(url) as alone:
         yield alone
 
 
